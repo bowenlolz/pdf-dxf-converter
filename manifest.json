@@ -1,0 +1,18 @@
+{
+  "name": "PDF 轉 DXF 工程圖轉換",
+  "short_name": "PDF→DXF",
+  "description": "在瀏覽器內將向量 PDF 或掃描工程圖轉為 DXF、SVG、GeoJSON，檔案不上傳，支援離線使用。",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#10171d",
+  "theme_color": "#0a6a8f",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -3,11 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0a6a8f">
+<meta name="description" content="在瀏覽器內將向量 PDF 或掃描工程圖轉為 DXF、SVG、GeoJSON，支援比例校正、四角拉正、座標定位與圖層管理，檔案不上傳。">
 <title>PDF 轉 DXF 工程圖轉換</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
-/* 版面：左側為依序操作的設定欄，右側為圖面預覽；手機寬度時上下堆疊 */
+/* 版面：左側為依序操作的設定欄，右側為固定式圖面預覽；手機寬度時以分頁切換 */
 :root{
   --paper:#eef1f4; --panel:#ffffff; --ink:#15212c; --muted:#5b6b7a; --line:#d3dae1;
   --accent:#0a6a8f; --accent-ink:#ffffff; --accent-soft:#e1f0f6;
@@ -26,224 +30,417 @@
 *{box-sizing:border-box}
 html,body{margin:0}
 body{background:var(--paper);color:var(--ink);font:15px/1.6 var(--body)}
-header{padding:20px 20px 4px;max-width:1500px;margin:0 auto}
-h1{font-size:22px;margin:0;font-weight:700;letter-spacing:.02em;text-wrap:balance}
-header p{margin:4px 0 0;color:var(--muted);max-width:65ch}
-main{display:grid;grid-template-columns:minmax(320px,400px) 1fr;gap:16px;padding:16px 20px 32px;max-width:1500px;margin:0 auto;align-items:start}
-@media (max-width:860px){main{grid-template-columns:1fr;padding:12px 16px 24px}}
+header{padding:16px 20px 4px;max-width:1540px;margin:0 auto;display:flex;gap:12px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.hdr-left{min-width:0;flex:1 1 320px}
+.hdr-right{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding-top:2px}
+.ver-pill{font:500 12px var(--mono);color:var(--accent);background:var(--accent-soft);border:1px solid var(--accent);border-radius:12px;padding:2px 8px}
+.hdr-link{font-size:13px;color:var(--muted);text-decoration:none;border:1px solid var(--line);border-radius:4px;padding:5px 10px;background:var(--panel)}
+.hdr-link:hover{border-color:var(--accent);color:var(--accent)}
+h1{font-size:22px;margin:0;font-weight:700;letter-spacing:.02em;text-wrap:balance;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header p{margin:4px 0 0;color:var(--muted);max-width:72ch;font-size:14px}
+.mob-tabs{display:none;position:sticky;top:0;z-index:20;background:var(--paper);padding:8px 16px;border-bottom:1px solid var(--line);gap:8px}
+.mob-tabs button{flex:1;padding:9px 12px;font-weight:500}
+main{display:grid;grid-template-columns:minmax(340px,420px) 1fr;gap:16px;padding:12px 20px 32px;max-width:1540px;margin:0 auto;align-items:start}
 .col{display:flex;flex-direction:column;gap:12px;min-width:0}
+.col-right{position:sticky;top:12px}
+@media (max-width:860px){
+  header{padding:12px 16px 4px}
+  .mob-tabs{display:flex}
+  main{grid-template-columns:1fr;padding:12px 16px 24px}
+  .col-right{position:static}
+  main.mob-pv .col-left{display:none}
+  main:not(.mob-pv) .col-right{display:none}
+  button{min-height:38px}
+  label.chk{min-height:32px}
+}
 section{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
-h2{font-size:14px;margin:0;font-weight:700;display:flex;gap:8px;align-items:baseline}
+h2{font-size:14px;margin:0;font-weight:700;display:flex;gap:8px;align-items:center}
 h2 .n{font:500 12px var(--mono);color:var(--accent);border:1px solid var(--accent);border-radius:3px;padding:0 5px}
 .hint{color:var(--muted);font-size:13px;margin:0}
 label{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:3px;min-width:0}
-label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:14px}
+label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:14px;cursor:pointer}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
 .row>label{flex:1 1 120px}
 input[type=number],input[type=text],select{font:14px var(--body);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:6px 8px;width:100%;min-width:0}
 input[type=number]{font-family:var(--mono)}
-input:focus-visible,select:focus-visible,button:focus-visible,.drop:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-button{font:500 14px var(--body);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:6px 12px;cursor:pointer}
+input:disabled,select:disabled{opacity:.5;cursor:not-allowed}
+input:focus-visible,select:focus-visible,button:focus-visible,.drop:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button{font:500 13.5px var(--body);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:6px 11px;cursor:pointer}
+button.sm{font-size:12.5px;padding:4px 8px}
 button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
-button:disabled{opacity:.5;cursor:not-allowed}
+button:disabled{opacity:.45;cursor:not-allowed}
 button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);padding:10px 16px;font-size:15px;font-weight:700}
 button.primary:hover:not(:disabled){color:var(--accent-ink);filter:brightness(1.08)}
 button.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
-.drop{border:1.5px dashed var(--accent);border-radius:6px;background:var(--accent-soft);padding:18px 12px;text-align:center;cursor:pointer}
+.drop{border:1.5px dashed var(--accent);border-radius:6px;background:var(--accent-soft);padding:16px 12px;text-align:center;cursor:pointer;transition:background .15s}
 .drop strong{display:block;font-size:15px}
-.drop.over{border-style:solid}
-.pages{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:4px;max-height:300px;overflow:auto}
+.drop.over{border-style:solid;filter:brightness(1.04)}
+.sample-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12.5px;color:var(--muted)}
+.chips{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.chips span{font-size:12px;color:var(--muted)}
+.chips button{font:500 12px var(--mono);padding:2px 7px;border-radius:12px}
+.preset-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px;border:1px solid var(--line);border-radius:5px;background:var(--paper)}
+.preset-bar select{flex:1 1 160px;font-size:13px;padding:4px 7px}
+.opt-group{border:1px solid var(--line);border-radius:5px;padding:9px 10px;display:flex;flex-direction:column;gap:7px;transition:opacity .15s}
+.opt-group.dim{opacity:.45}
+.opt-group .og-title{font-size:12px;font-weight:700;color:var(--muted);letter-spacing:.03em;display:flex;justify-content:space-between;align-items:center}
+.sticky-cta{position:sticky;bottom:8px;z-index:12;background:var(--panel);border:1px solid var(--accent);border-radius:6px;padding:8px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:0 4px 16px rgba(0,0,0,.18)}
+.sticky-cta span{font-size:13px;color:var(--muted)}
+.sticky-cta button.primary{padding:7px 14px;font-size:14px}
+.pages{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:4px;max-height:260px;overflow:auto}
 .fname{font-size:12px;color:var(--muted);padding:5px 8px;background:var(--paper);border-bottom:1px solid var(--line);overflow-wrap:anywhere}
-.pg{display:grid;grid-template-columns:auto 1fr auto 86px;gap:8px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--line);font-size:13px}
+.pg{display:grid;grid-template-columns:auto 1fr auto 84px;gap:8px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--line);font-size:13px}
 .pg:last-child{border-bottom:0}
 .pg.cur{background:var(--accent-soft)}
 .pg button{border:0;background:none;padding:0;text-align:left;font-size:13px;color:var(--ink)}
-.pg button small{color:var(--muted);font-family:var(--mono);margin-left:6px}
+.pg button small{color:var(--muted);font-family:var(--mono);margin-left:5px}
 .pg .sc{display:flex;align-items:center;gap:3px;font:12px var(--mono);color:var(--muted)}
 .pg .sc input{padding:3px 4px;font-size:12px}
 .chip{font-size:11px;border-radius:10px;padding:0 7px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
 .chip.v{color:var(--ok);border-color:var(--ok)} .chip.s{color:var(--warn);border-color:var(--warn)}
-details summary{cursor:pointer;font-size:13px;color:var(--muted)}
+details summary{cursor:pointer;font-size:13px;color:var(--muted);user-select:none}
 details .row{margin-top:8px}
-.status{font-size:13px;min-height:1.6em;overflow-wrap:anywhere}
+.status{font-size:13px;min-height:1.5em;overflow-wrap:anywhere}
 .status.bad{color:var(--bad)} .status.ok{color:var(--ok)}
 progress{width:100%;height:6px;accent-color:var(--accent)}
-.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.toolbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .toolbar .sp{flex:1}
 .seg{display:flex}
 .seg button{border-radius:0;margin-left:-1px}
 .seg button:first-child{border-radius:4px 0 0 4px;margin-left:0}.seg button:last-child{border-radius:0 4px 4px 0}
-.view{touch-action:none;cursor:grab;border:1px solid var(--line);border-radius:4px;background:var(--paper);overflow:auto;height:min(70vh,760px);min-height:320px;position:relative}
-.sheet{position:relative;background:var(--sheet);margin:12px;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.mix-bar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:4px;background:var(--paper);font-size:12.5px}
+.mix-bar label{flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:12.5px}
+.mix-bar input[type=range]{width:110px;accent-color:var(--accent)}
+.view-wrap{position:relative}
+.view{touch-action:none;cursor:grab;border:1px solid var(--line);border-radius:4px;background:var(--paper);overflow:auto;height:min(66vh,720px);min-height:320px;position:relative}
+.view.panning{cursor:grabbing}
+.sheet{position:relative;background:var(--sheet);margin:12px;box-shadow:0 1px 4px rgba(0,0,0,.25);user-select:none}
 .sheet canvas{display:block;width:100%;height:auto}
 .sheet canvas.ov{position:absolute;left:0;top:0;height:100%}
 .sheet.pick{cursor:crosshair}
-.snap{position:absolute;width:16px;height:16px;margin:-8px 0 0 -8px;border:2px solid #0a8f3c;border-radius:50%;pointer-events:none;box-shadow:0 0 0 1px #fff}
+.split-line{position:absolute;top:0;bottom:0;width:2px;background:var(--accent);cursor:ew-resize;z-index:5;pointer-events:auto}
+.split-line::after{content:'◀ ▶';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--accent);color:var(--accent-ink);font:700 10px var(--mono);padding:3px 5px;border-radius:10px;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.coord-hud{position:absolute;left:10px;bottom:10px;z-index:6;pointer-events:none;background:rgba(16,23,29,.82);color:#e4ebf1;font:500 12px var(--mono);padding:3px 8px;border-radius:4px;backdrop-filter:blur(4px);font-variant-numeric:tabular-nums}
+.snap{position:absolute;width:16px;height:16px;margin:-8px 0 0 -8px;border:2px solid #0a8f3c;border-radius:50%;pointer-events:none;box-shadow:0 0 0 1px #fff;z-index:4}
 .grow{display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;flex:1 1 100%}
 .grow b{font:500 13px var(--mono);min-width:3.2em;padding-bottom:6px}
 .grow label{flex:1 1 110px}
 .grow span{font:12px var(--mono);min-width:7em;padding-bottom:7px;color:var(--muted)}
 textarea{font:13px var(--mono);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:6px 8px;width:100%;min-height:70px;resize:vertical}
 .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:var(--muted)}
-.empty ol{text-align:left;margin:8px 0 0;padding-left:1.4em;max-width:46ch}
-.cal{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;border:1px solid var(--accent);border-radius:4px;padding:8px;background:var(--accent-soft);font-size:13px}
+.empty ol{text-align:left;margin:8px 0 0;padding-left:1.4em;max-width:48ch}
+.cal{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;border:1px solid var(--accent);border-radius:4px;padding:8px 10px;background:var(--accent-soft);font-size:13px}
 .cal label{flex:0 1 130px}
-.cal #calMsg,.cal #warpMsg,.cal #geoMsg,.cal #cropMsg{flex:1 1 100%}
+.cal #calMsg,.cal #warpMsg,.cal #geoMsg,.cal #cropMsg,.cal #originMsg,.cal #rotMsg{flex:1 1 100%}
+.lmgr{border:1px solid var(--line);border-radius:5px;padding:8px 10px;background:var(--paper);display:flex;flex-direction:column;gap:6px}
+.lmgr-list{display:flex;flex-direction:column;gap:4px;max-height:190px;overflow:auto;font:12px var(--mono)}
+.lmgr-row{display:grid;grid-template-columns:auto 14px minmax(90px,1fr) auto minmax(90px,130px) 60px;gap:6px;align-items:center;padding:3px 4px;border-radius:3px;background:var(--panel);border:1px solid var(--line)}
+.lmgr-row.off{opacity:.48}
+.lmgr-row .lname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lmgr-row .lcnt{color:var(--muted);font-size:11px;white-space:nowrap}
+.lmgr-row input[type=text],.lmgr-row input[type=number]{padding:2px 5px;font-size:12px;font-family:var(--mono)}
 .layers{display:flex;flex-direction:column;gap:2px;max-height:200px;overflow:auto;font:12px var(--mono)}
 .layers div{display:grid;grid-template-columns:14px 1fr auto;gap:8px;align-items:center}
 .sw{width:12px;height:12px;border:1px solid var(--line);border-radius:2px}
 .sum{display:flex;gap:16px;flex-wrap:wrap;font-size:13px}
 .sum b{font:500 18px var(--mono);display:block;font-variant-numeric:tabular-nums}
+.kbd-bar{font-size:12px;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap}
+.kbd-bar kbd{font:500 11px var(--mono);background:var(--paper);border:1px solid var(--line);border-radius:3px;padding:0 4px;color:var(--ink)}
+footer{max-width:1540px;margin:0 auto;padding:0 20px 28px;color:var(--muted);font-size:12.5px;display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+footer a{color:var(--accent);text-decoration:none}
+footer a:hover{text-decoration:underline}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
 <header>
-  <h1>PDF 轉 DXF 工程圖轉換</h1>
-  <p>向量 PDF 直接取出線條與文字，掃描圖以中心線描圖。檔案只在這台裝置的瀏覽器內處理，不會上傳。</p>
+  <div class="hdr-left">
+    <h1><span data-i18n="title">PDF 轉 DXF 工程圖轉換</span><span class="ver-pill">v2.0</span></h1>
+    <p data-i18n="subtitle">向量 PDF 直接取出線條與文字，掃描圖以中心線描圖。檔案只在這台裝置的瀏覽器內處理，不會上傳。</p>
+  </div>
+  <div class="hdr-right">
+    <button id="installBtn" class="sm" hidden data-i18n="installApp">安裝桌面 App</button>
+    <button id="themeBtn" class="sm" aria-label="切換深淺色主題">深色主題</button>
+    <button id="langBtn" class="sm" aria-label="Switch language">EN</button>
+    <a class="hdr-link" href="https://github.com/bowenlolz/pdf-dxf-converter" target="_blank" rel="noopener">GitHub</a>
+  </div>
 </header>
-<main>
-  <div class="col">
+
+<div class="mob-tabs" role="tablist" aria-label="檢視切換">
+  <button id="tabSet" class="on" role="tab" aria-selected="true" data-i18n="tabSettings">檔案與設定</button>
+  <button id="tabPv" role="tab" aria-selected="false" data-i18n="tabPreview">圖面預覽</button>
+</div>
+
+<main id="mainGrid">
+  <div class="col col-left">
     <section>
-      <h2><span class="n">1</span>選擇 PDF 或圖片</h2>
+      <h2><span class="n">1</span><span data-i18n="s1Title">選擇 PDF 或圖片</span></h2>
       <div class="drop" id="drop" tabindex="0" role="button" aria-label="選擇 PDF 或圖片檔案">
-        <strong>點此選擇，或把 PDF、圖片拖進來</strong>
-        <span class="hint">PDF、JPG、PNG、BMP、WebP，可一次選多個</span>
+        <strong data-i18n="dropTitle">點此選擇，或把 PDF、圖片拖進來</strong>
+        <span class="hint" data-i18n="dropHint">PDF、JPG、PNG、BMP、WebP，可多選或直接 Ctrl+V 貼上截圖</span>
+      </div>
+      <div class="sample-row">
+        <span data-i18n="trySample">一鍵試用：</span>
+        <button id="sampleVec" class="sm" data-i18n="sampleVec">範例：向量平面圖</button>
+        <button id="sampleScan" class="sm" data-i18n="sampleScan">範例：掃描翻拍圖</button>
       </div>
       <input type="file" id="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/bmp,image/webp,.png,.jpg,.jpeg,.bmp,.webp" multiple hidden>
       <div class="status" id="loadStatus"></div>
     </section>
 
     <section>
-      <h2><span class="n">2</span>頁面與比例</h2>
+      <h2><span class="n">2</span><span data-i18n="s2Title">頁面與比例</span></h2>
       <div class="row">
-        <label>圖面比例 1：<input type="number" id="scale" value="100" min="0.001" step="any"></label>
-        <label>DXF 繪圖單位
+        <label><span data-i18n="scaleLabel">圖面比例 1：</span><input type="number" id="scale" value="100" min="0.001" step="any"></label>
+        <label><span data-i18n="unitLabel">DXF 繪圖單位</span>
           <select id="unit"><option value="m">公尺 m</option><option value="cm">公分 cm</option><option value="mm" selected>公釐 mm</option></select>
         </label>
       </div>
-      <p class="hint">轉出後為實際尺寸。各頁比例不同時，在下方該頁的欄位另填；用預覽區的「量測與校正」可核對距離並修正比例。</p>
-      <div class="toolbar"><button id="selAll" disabled>全選</button><button id="selNone" disabled>全不選</button><span class="sp"></span><button id="clear" disabled>清除檔案</button></div>
-      <div class="pages" id="pages"><div class="pg"><span></span><span class="hint">尚未載入 PDF</span><span></span><span></span></div></div>
+      <div class="chips" id="scaleChips">
+        <span data-i18n="quickScale">常用比例：</span>
+        <button type="button" data-sc="1">1:1</button>
+        <button type="button" data-sc="50">1:50</button>
+        <button type="button" data-sc="100">1:100</button>
+        <button type="button" data-sc="200">1:200</button>
+        <button type="button" data-sc="500">1:500</button>
+        <button type="button" data-sc="1000">1:1000</button>
+      </div>
+      <p class="hint" data-i18n="scaleHint">轉出後為實際尺寸。各頁比例不同時，在下方該頁的欄位另填；用預覽區的「量測與校正」可核對距離並修正比例。</p>
+      <div class="toolbar"><button id="selAll" class="sm" disabled data-i18n="selAll">全選</button><button id="selNone" class="sm" disabled data-i18n="selNone">全不選</button><span class="sp"></span><button id="clear" class="sm" disabled data-i18n="clearFiles">清除檔案</button></div>
+      <div class="pages" id="pages"><div class="pg"><span></span><span class="hint" data-i18n="noFile">尚未載入檔案</span><span></span><span></span></div></div>
     </section>
 
     <section>
-      <h2><span class="n">3</span>轉換設定</h2>
+      <h2><span class="n">3</span><span data-i18n="s3Title">轉換設定</span></h2>
+      <div class="preset-bar">
+        <select id="presetSel" aria-label="設定範本"></select>
+        <button id="presetSave" class="sm" data-i18n="presetSave">存範本</button>
+        <button id="presetDel" class="sm" hidden data-i18n="presetDel">刪範本</button>
+        <button id="presetExp" class="sm" data-i18n="presetExp">匯出</button>
+        <button id="presetImp" class="sm" data-i18n="presetImp">匯入</button>
+        <button id="presetReset" class="sm" data-i18n="presetReset">重設</button>
+        <input type="file" id="presetFile" accept="application/json,.json" hidden>
+      </div>
       <div class="row">
-        <label>頁面類型
+        <label><span data-i18n="modeLabel">頁面類型</span>
           <select id="mode"><option value="auto">自動判斷</option><option value="vector">一律當向量圖</option><option value="scan">一律當掃描圖描線</option></select>
         </label>
-        <label>圖層分法
+        <label><span data-i18n="layerModeLabel">圖層分法</span>
           <select id="layerMode"><option value="orig">原圖層名稱</option><option value="colorwidth">依顏色＋線寬</option><option value="color">依顏色</option><option value="single">單一圖層</option></select>
         </label>
       </div>
-      <label class="chk"><input type="checkbox" id="text" checked>文字轉為可編輯的 CAD 文字</label>
-      <label class="chk"><input type="checkbox" id="fill" checked>保留填滿區域的外框線</label>
-      <label class="chk"><input type="checkbox" id="arc" checked>圓與圓弧轉為真正的圓弧物件</label>
-      <label class="chk"><input type="checkbox" id="dashm" checked>共線的短線段合併為一條虛線</label>
-      <label class="chk"><input type="checkbox" id="join" checked>相接的線段接成聚合線，並刪除重複線</label>
-      <label class="chk"><input type="checkbox" id="pclip" checked>依 PDF 的裁切範圍與頁面邊界裁掉看不到的線</label>
-      <label class="chk"><input type="checkbox" id="hatch">填滿區域輸出為實心填充（取代外框線）</label>
-      <label class="chk"><input type="checkbox" id="tfit">文字寬度對齊原圖</label>
-      <label class="chk"><input type="checkbox" id="straight">掃描線條拉正（近似水平、垂直的線對齊）</label>
-      <label class="chk"><input type="checkbox" id="photo">照片模式：翻拍圖片有陰影或光線不均時勾選</label>
-      <div class="row">
-        <label>文字字型
-          <select id="font"><option value="kaiu.ttf">標楷體</option><option value="msjh.ttc">微軟正黑體</option><option value="mingliu.ttc">細明體</option><option value="shx">CAD 預設 SHX（txt + chineset）</option></select>
-        </label>
-        <label>掃描圖描線解析度
-          <select id="dpi"><option value="150">150 dpi（快）</option><option value="200" selected>200 dpi</option><option value="300">300 dpi（細）</option></select>
-        </label>
-      </div>
-      <details>
-        <summary>進階</summary>
+
+      <div class="opt-group" id="vecOpts">
+        <div class="og-title"><span data-i18n="vecGroupTitle">向量圖選項</span></div>
         <div class="row">
-          <label>文字高度係數<input type="number" id="tf" value="0.72" min="0.3" max="1.5" step="0.01"></label>
-          <label>掃描黑白門檻（0 為自動）<input type="number" id="thr" value="0" min="0" max="255" step="1"></label>
-          <label>描線簡化容差（像素）<input type="number" id="tol" value="1" min="0.3" max="5" step="0.1"></label>
+          <label><span data-i18n="fillModeLabel">填滿區域處理</span>
+            <select id="fillMode">
+              <option value="outline">保留外框線</option>
+              <option value="hatch">實心填充 HATCH（取代外框）</option>
+              <option value="none">不輸出填滿區域</option>
+            </select>
+          </label>
+          <label><span data-i18n="fontLabel">文字字型</span>
+            <select id="font"><option value="kaiu.ttf">標楷體</option><option value="msjh.ttc">微軟正黑體</option><option value="mingliu.ttc">細明體</option><option value="shx">CAD 預設 SHX（txt + chineset）</option></select>
+          </label>
         </div>
-        <p class="hint">文字高度係數：CAD 字高約為 PDF 字級的 0.72 倍，轉出文字偏大或偏小時調整。</p>
-        <label style="margin-top:8px">圖層對應表（每行一筆：轉出的圖層名稱=新名稱,顏色號）<textarea id="lmap" placeholder="例如：
+        <label class="chk"><input type="checkbox" id="text" checked><span data-i18n="optText">文字轉為可編輯的 CAD 文字</span></label>
+        <label class="chk"><input type="checkbox" id="tfit"><span data-i18n="optTfit">文字寬度對齊原圖</span></label>
+        <label class="chk"><input type="checkbox" id="arc" checked><span data-i18n="optArc">圓與圓弧轉為真正的圓弧物件</span></label>
+        <label class="chk"><input type="checkbox" id="dashm" checked><span data-i18n="optDashm">共線的短線段合併為一條虛線</span></label>
+        <label class="chk"><input type="checkbox" id="join" checked><span data-i18n="optJoin">相接的線段接成聚合線，並刪除重複線</span></label>
+        <label class="chk"><input type="checkbox" id="pclip" checked><span data-i18n="optPclip">依 PDF 的裁切範圍與頁面邊界裁掉看不到的線</span></label>
+      </div>
+
+      <div class="opt-group" id="scanOpts">
+        <div class="og-title"><span data-i18n="scanGroupTitle">掃描圖／圖片描線選項</span></div>
+        <label class="chk"><input type="checkbox" id="straight"><span data-i18n="optStraight">掃描線條拉正（近似水平、垂直的線對齊）</span></label>
+        <label class="chk"><input type="checkbox" id="photo"><span data-i18n="optPhoto">照片模式：翻拍圖片有陰影或光線不均時勾選</span></label>
+        <div class="row">
+          <label><span data-i18n="dpiLabel">掃描描線解析度</span>
+            <select id="dpi"><option value="150">150 dpi（快）</option><option value="200" selected>200 dpi</option><option value="300">300 dpi（細）</option></select>
+          </label>
+          <label><span data-i18n="minSegLabel">忽略短碎線（像素）</span>
+            <input type="number" id="minSeg" value="0" min="0" max="80" step="1">
+          </label>
+        </div>
+      </div>
+
+      <details>
+        <summary data-i18n="advTitle">進階參數與圖層對應表</summary>
+        <div class="row">
+          <label><span data-i18n="tfLabel">文字高度係數</span><input type="number" id="tf" value="0.72" min="0.3" max="1.5" step="0.01"></label>
+          <label><span data-i18n="thrLabel">掃描黑白門檻（0 自動）</span><input type="number" id="thr" value="0" min="0" max="255" step="1"></label>
+          <label><span data-i18n="tolLabel">描線簡化容差（像素）</span><input type="number" id="tol" value="1" min="0.3" max="5" step="0.1"></label>
+        </div>
+        <p class="hint" data-i18n="tfHint">文字高度係數：CAD 字高約為 PDF 字級的 0.72 倍。調門檻時可在預覽區切「二值化」即時核對。</p>
+        <label style="margin-top:8px"><span data-i18n="lmapLabel">圖層對應表（每行一筆：轉出的圖層名稱=新名稱,顏色號）</span><textarea id="lmap" placeholder="例如：
 S_FF0000_W025=給水管,1
 道路_邊線=ROAD"></textarea></label>
-        <p class="hint">左邊填這個工具轉出的圖層名稱（下載後下方會列出），右邊填要改成的名稱；顏色號為 CAD 色號 1–255，可不填。</p>
+        <p class="hint" data-i18n="lmapHint">也可直接在右側預覽區的「圖層管理」視覺化勾選、改名與指定 CAD 色號（1–255），兩邊會自動同步。</p>
       </details>
     </section>
 
-    <section>
-      <h2><span class="n">4</span>輸出</h2>
-      <label>多頁輸出方式
-        <select id="out"><option value="separate">每頁一個 DXF</option><option value="merge">全部頁面排在同一個 DXF</option></select>
+    <section id="secOut">
+      <h2><span class="n">4</span><span data-i18n="s4Title">輸出</span></h2>
+      <div class="row">
+        <label><span data-i18n="fmtLabel">輸出格式</span>
+          <select id="fmt">
+            <option value="dxf">DXF（AutoCAD）</option>
+            <option value="svg">SVG（向量圖）</option>
+            <option value="geojson">GeoJSON（GIS 套繪）</option>
+          </select>
+        </label>
+        <label><span data-i18n="verLabel">DXF 版本</span>
+          <select id="ver"><option value="R2010">AutoCAD 2010 以上（建議）</option><option value="R2000">AutoCAD 2000（舊版 CAD）</option></select>
+        </label>
+      </div>
+      <label><span data-i18n="outLabel">多頁輸出方式</span>
+        <select id="out"><option value="separate">每頁一個檔案</option><option value="merge">全部頁面合併在同一個檔案</option></select>
       </label>
-      <label>DXF 版本
-        <select id="ver"><option value="R2010">AutoCAD 2010 以上（建議）</option><option value="R2000">AutoCAD 2000（舊版 CAD）</option></select>
-      </label>
-      <button class="primary" id="go" disabled>轉換並下載</button>
+      <button class="primary" id="go" disabled data-i18n="goBtn">轉換並下載</button>
       <progress id="prog" value="0" max="1" hidden></progress>
       <div class="status" id="status"></div>
       <div class="sum" id="sum" hidden></div>
       <div class="layers" id="layers" hidden></div>
     </section>
+
+    <div class="sticky-cta" id="stickyGoBar" hidden>
+      <span id="stickyInfo">已選 0 頁</span>
+      <button class="primary" id="goQuick" disabled data-i18n="goBtn">轉換並下載</button>
+    </div>
   </div>
 
-  <div class="col">
+  <div class="col col-right">
     <section>
       <div class="toolbar">
-        <h2 id="pvTitle">預覽</h2><span class="sp"></span>
+        <h2 id="pvTitle" data-i18n="pvTitle">預覽</h2><span class="sp"></span>
         <div class="seg" role="group" aria-label="顯示內容">
-          <button id="vSrc" class="on">原圖</button><button id="vMix">疊合</button><button id="vOut">轉換結果</button>
+          <button id="vSrc" class="on" aria-pressed="true" disabled data-i18n="vSrc">原圖</button>
+          <button id="vMix" aria-pressed="false" disabled data-i18n="vMix">疊合</button>
+          <button id="vOut" aria-pressed="false" disabled data-i18n="vOut">轉換結果</button>
+          <button id="vBin" aria-pressed="false" disabled hidden data-i18n="vBin">二值化</button>
         </div>
-        <div class="seg" role="group" aria-label="縮放"><button id="zOut" aria-label="縮小">－</button><button id="zFit">符合寬度</button><button id="zIn" aria-label="放大">＋</button></div>
-        <button id="calBtn" disabled>量測與校正</button>
-        <button id="warpBtn" disabled>四角拉正</button>
-        <button id="geoBtn" disabled>座標定位</button>
-        <button id="cropBtn" disabled>框選範圍</button>
+        <div class="seg" role="group" aria-label="縮放">
+          <button id="zOut" aria-label="縮小" disabled>－</button>
+          <button id="zFit" disabled data-i18n="zFit">符合寬度</button>
+          <button id="zIn" aria-label="放大" disabled>＋</button>
+        </div>
       </div>
+
+      <div class="toolbar">
+        <button id="calBtn" class="sm" disabled aria-pressed="false" data-i18n="calBtn">量測與校正</button>
+        <button id="warpBtn" class="sm" disabled aria-pressed="false" data-i18n="warpBtn">四角拉正</button>
+        <button id="geoBtn" class="sm" disabled aria-pressed="false" data-i18n="geoBtn">座標定位</button>
+        <button id="cropBtn" class="sm" disabled aria-pressed="false" data-i18n="cropBtn">框選範圍</button>
+        <button id="originBtn" class="sm" disabled aria-pressed="false" data-i18n="originBtn">設原點</button>
+        <button id="rotBtn" class="sm" disabled aria-pressed="false" data-i18n="rotBtn">旋轉／糾偏</button>
+        <span class="sp"></span>
+        <button id="layerMgrBtn" class="sm" disabled aria-pressed="false" data-i18n="layerMgrBtn">圖層管理</button>
+      </div>
+
+      <div class="mix-bar" id="mixBar" hidden>
+        <label><span data-i18n="mixAlphaLabel">底圖透明度</span><input type="range" id="mixAlpha" min="0" max="100" value="30"><span id="mixAlphaVal">30%</span></label>
+        <label class="chk" style="font-size:12.5px"><input type="checkbox" id="splitToggle"><span data-i18n="splitToggle">拉霸對比（左原圖／右結果）</span></label>
+      </div>
+
       <div class="cal" id="cal" hidden>
         <span id="calMsg">在圖上點選已知距離的兩個端點。</span>
         <label>實際距離<input type="number" id="calDist" min="0" step="any" placeholder="例如 10"></label>
         <label>單位<select id="calUnit"><option value="1000">公尺</option><option value="10">公分</option><option value="1">公釐</option></select></label>
-        <button id="calReset">重新點選</button><button id="calPage" disabled>套用到本頁</button><button id="calAll" disabled>套用到全部頁面</button><button id="calCancel">取消</button>
+        <button id="calReset" class="sm">重新點選</button><button id="calPage" class="sm" disabled>套用到本頁</button><button id="calAll" class="sm" disabled>套用到全部頁面</button><button id="calCancel" class="sm">取消</button>
       </div>
       <div class="cal" id="geo" hidden>
         <span id="geoMsg"></span>
         <div id="geoRows" class="grow"></div>
-        <button id="geoApply" disabled>套用到本頁</button><button id="geoAll" disabled>套用到同檔所有頁</button><button id="geoClear" hidden>清除定位</button><button id="geoCancel">取消</button>
+        <button id="geoApply" class="sm" disabled>套用到本頁</button><button id="geoAll" class="sm" disabled>套用到同檔所有頁</button><button id="geoClear" class="sm" hidden>清除定位</button><button id="geoCancel" class="sm">取消</button>
       </div>
       <div class="cal" id="crop" hidden>
         <span id="cropMsg"></span>
-        <button id="cropApply" disabled>只轉框內</button><button id="cropAll" disabled>套用到同檔所有頁</button><button id="cropClear" hidden>清除範圍</button><button id="cropCancel">取消</button>
+        <button id="cropApply" class="sm" disabled>只轉框內</button><button id="cropAll" class="sm" disabled>套用到同檔所有頁</button><button id="cropClear" class="sm" hidden>清除範圍</button><button id="cropCancel" class="sm">取消</button>
       </div>
       <div class="cal" id="warp" hidden>
         <span id="warpMsg"></span>
         <label>圖框實際寬（可不填）<input type="number" id="warpW" min="0" step="any"></label>
         <label>圖框實際高（可不填）<input type="number" id="warpH" min="0" step="any"></label>
         <label>單位<select id="warpUnit"><option value="1000">公尺</option><option value="10">公分</option><option value="1" selected>公釐</option></select></label>
-        <button id="warpApply" disabled>拉正</button><button id="warpReset" hidden>還原原圖</button><button id="warpCancel">取消</button>
+        <button id="warpApply" class="sm" disabled>拉正</button><button id="warpReset" class="sm" hidden>還原原圖</button><button id="warpCancel" class="sm">取消</button>
       </div>
-      <div class="view" id="view">
-        <div class="empty" id="empty"><div>
-          <strong>載入 PDF 或圖片後，圖面會顯示在這裡</strong>
-          <ol>
-            <li>選擇 PDF 或圖片，勾選要轉的頁面。</li>
-            <li>填圖面比例與繪圖單位，例如 1:100、公尺。</li>
-            <li>按「疊合」核對轉換結果是否與原圖重合。</li>
-            <li>按「轉換並下載」取得 DXF。</li>
-          </ol></div></div>
-        <div class="sheet" id="sheet" hidden><canvas id="cv"></canvas><canvas id="ov" class="ov"></canvas><div class="snap" id="snapDot" hidden></div></div>
+      <div class="cal" id="originPanel" hidden>
+        <span id="originMsg">在圖上點選任一點設為 CAD 原點 (0, 0)（自動貼齊端點），或選快速預設。</span>
+        <button id="originBL" class="sm">左下角 (0,0)</button>
+        <button id="originMid" class="sm">圖面中心</button>
+        <button id="originAll" class="sm">套用到同檔所有頁</button>
+        <button id="originCancel" class="sm">完成</button>
+      </div>
+      <div class="cal" id="rotPanel" hidden>
+        <span id="rotMsg">調整本頁方向或微調掃描圖傾角（輸出與預覽同步生效）。</span>
+        <button id="rotCCW" class="sm">↺ 逆轉 90°</button>
+        <button id="rotCW" class="sm">↻ 順轉 90°</button>
+        <label style="flex:1 1 160px">微調傾角（°）<input type="range" id="deskewRange" min="-15" max="15" step="0.1" value="0"></label>
+        <label style="flex:0 1 82px">角度<input type="number" id="deskewNum" min="-15" max="15" step="0.1" value="0"></label>
+        <button id="rotReset" class="sm">重設 0°</button>
+        <button id="rotCancel" class="sm">完成</button>
+      </div>
+
+      <div class="lmgr" id="layerMgr" hidden>
+        <div class="toolbar">
+          <strong style="font-size:13px" data-i18n="lmgrTitle">圖層管理（勾選要顯示與匯出的圖層）</strong><span class="sp"></span>
+          <button id="lmAll" class="sm" data-i18n="lmAll">全顯</button>
+          <button id="lmNone" class="sm" data-i18n="lmNone">全隱</button>
+          <button id="lmInv" class="sm" data-i18n="lmInv">反選</button>
+        </div>
+        <div class="lmgr-list" id="layerMgrList"></div>
+      </div>
+
+      <div class="view-wrap">
+        <div class="view" id="view">
+          <div class="empty" id="empty"><div>
+            <strong data-i18n="emptyTitle">載入 PDF 或圖片後，圖面會顯示在這裡</strong>
+            <ol>
+              <li data-i18n="empty1">選擇 PDF 或圖片（或點左側「一鍵試用」範例、或直接 Ctrl+V 貼上截圖）。</li>
+              <li data-i18n="empty2">填圖面比例與繪圖單位，例如 1:100、公尺。</li>
+              <li data-i18n="empty3">按「疊合」核對轉換結果，可用「圖層管理」過濾圖層。</li>
+              <li data-i18n="empty4">按「轉換並下載」取得 DXF、SVG 或 GeoJSON。</li>
+            </ol></div></div>
+          <div class="sheet" id="sheet" hidden>
+            <canvas id="cv"></canvas>
+            <canvas id="ov" class="ov"></canvas>
+            <div class="split-line" id="splitLine" hidden style="left:50%"></div>
+            <div class="snap" id="snapDot" hidden></div>
+          </div>
+        </div>
+        <div class="coord-hud" id="coordHud" hidden>X: 0.00  Y: 0.00 mm</div>
       </div>
       <div class="status" id="pvStatus"></div>
+      <div class="kbd-bar">
+        <span><kbd>滾輪</kbd> <span data-i18n="kZoom">縮放</span></span>
+        <span><kbd>中鍵</kbd>/<kbd>Space</kbd> <span data-i18n="kPan">拖曳</span></span>
+        <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> <span data-i18n="kView">切換檢視</span></span>
+        <span><kbd>Esc</kbd> <span data-i18n="kEsc">取消工具</span></span>
+        <span><kbd>Ctrl+V</kbd> <span data-i18n="kPaste">貼上圖片</span></span>
+      </div>
     </section>
+
     <section>
-      <h2>轉換範圍說明</h2>
-      <p class="hint">向量 PDF：線段、折線、矩形原樣轉出；圓與圓弧轉為真正的圓弧物件，其他曲線轉為細分折線。PDF 保留圖層時，線條放回原圖層，文字統一放在 TEXT 圖層；PDF 內關閉的圖層不轉出。預覽可用滾輪或雙指縮放、拖曳平移。PDF 內的文字轉為單行文字；原圖若把文字畫成線條（常見於 SHX 字型），轉出後仍是線條。</p>
-      <p class="hint">掃描圖：以線條中心描出折線，放在 SCAN 圖層，精度取決於掃描品質，文字與符號會變成短線段，建議轉出後在 CAD 內重描關鍵尺寸。</p>
-      <p class="hint">圖片：與掃描圖相同，以描線轉出。圖片沒有紙張尺寸資訊，必須用「量測與校正」點一段已知距離來設定比例。斜拍的圖片先用「四角拉正」點圖框四個角拉成正視；填入圖框實際寬高時會一併設定比例。</p>
-      <p class="hint">座標定位：指定圖上兩個以上的點的實際座標，該頁轉出後會縮放、旋轉並移到正確位置，三點以上會顯示各點誤差；座標單位與「DXF 繪圖單位」相同，TWD97 請選公尺。框選範圍：只轉出矩形內的線條與文字，跨過邊界的線會被切斷。</p>
-      <p class="hint" id="dlNote"></p>
+      <details>
+        <summary><strong style="color:var(--ink)" data-i18n="helpTitle">轉換範圍與工具說明</strong></summary>
+        <p class="hint" style="margin-top:8px" data-i18n="help1">向量 PDF：線段、折線、矩形原樣轉出；圓與圓弧轉為真正的圓弧物件，其他曲線轉為細分折線。PDF 保留圖層時，線條放回原圖層，文字統一放在 TEXT 圖層；PDF 內關閉的圖層不轉出。也可在「圖層管理」勾掉不要匯出的圖層。</p>
+        <p class="hint" style="margin-top:6px" data-i18n="help2">掃描圖／圖片：以線條中心描出折線放在 SCAN 圖層；可用「二值化」即時核對黑白門檻、「忽略短碎線」清除掃描雜訊，斜拍照片可先用「四角拉正」或「旋轉／糾偏」校正。</p>
+        <p class="hint" style="margin-top:6px" data-i18n="help3">比例、原點與座標定位：可點「量測與校正」核對距離與比例、「設原點」指定 (0, 0) 基準點，或用「座標定位」指定兩點以上實際座標（TWD97 請選公尺）；完成定位後亦支援匯出 GeoJSON 進 GIS 套繪。</p>
+        <p class="hint" style="margin-top:6px" id="dlNote"></p>
+      </details>
     </section>
   </div>
 </main>
+
+<footer>
+  <span>PDF → DXF Engineering Converter <strong>v2.0</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
+  <span>
+    <a href="https://github.com/bowenlolz/pdf-dxf-converter" target="_blank" rel="noopener">GitHub</a> ·
+    <a href="https://github.com/bowenlolz/pdf-dxf-converter/issues" target="_blank" rel="noopener" data-i18n="footIssue">問題回報</a>
+  </span>
+</footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>var DXF_TPL={"R2010": {"pre": "  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1024\n  9\n$ACADMAINTVER\n 70\n6\n  9\n$DWGCODEPAGE\n  3\nANSI_1252\n  9\n$LASTSAVEDBY\n  1\nezdxf\n  9\n$INSBASE\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$EXTMIN\n 10\n1e+20\n 20\n1e+20\n 30\n1e+20\n  9\n$EXTMAX\n 10\n-1e+20\n 20\n-1e+20\n 30\n-1e+20\n  9\n$LIMMIN\n 10\n0.0\n 20\n0.0\n  9\n$LIMMAX\n 10\n420.0\n 20\n297.0\n  9\n$ORTHOMODE\n 70\n0\n  9\n$REGENMODE\n 70\n1\n  9\n$FILLMODE\n 70\n1\n  9\n$QTEXTMODE\n 70\n0\n  9\n$MIRRTEXT\n 70\n1\n  9\n$LTSCALE\n 40\n1.0\n  9\n$ATTMODE\n 70\n1\n  9\n$TEXTSIZE\n 40\n2.5\n  9\n$TRACEWID\n 40\n1.0\n  9\n$TEXTSTYLE\n  7\nStandard\n  9\n$CLAYER\n  8\n0\n  9\n$CELTYPE\n  6\nByLayer\n  9\n$CECOLOR\n 62\n256\n  9\n$CELTSCALE\n 40\n1.0\n  9\n$DISPSILH\n 70\n0\n  9\n$DIMSCALE\n 40\n1.0\n  9\n$DIMASZ\n 40\n2.5\n  9\n$DIMEXO\n 40\n0.625\n  9\n$DIMDLI\n 40\n3.75\n  9\n$DIMRND\n 40\n0.0\n  9\n$DIMDLE\n 40\n0.0\n  9\n$DIMEXE\n 40\n1.25\n  9\n$DIMTP\n 40\n0.0\n  9\n$DIMTM\n 40\n0.0\n  9\n$DIMTXT\n 40\n2.5\n  9\n$DIMCEN\n 40\n2.5\n  9\n$DIMTSZ\n 40\n0.0\n  9\n$DIMTOL\n 70\n0\n  9\n$DIMLIM\n 70\n0\n  9\n$DIMTIH\n 70\n0\n  9\n$DIMTOH\n 70\n0\n  9\n$DIMSE1\n 70\n0\n  9\n$DIMSE2\n 70\n0\n  9\n$DIMTAD\n 70\n1\n  9\n$DIMZIN\n 70\n8\n  9\n$DIMBLK\n  1\n\n  9\n$DIMASO\n 70\n1\n  9\n$DIMSHO\n 70\n1\n  9\n$DIMPOST\n  1\n\n  9\n$DIMAPOST\n  1\n\n  9\n$DIMALT\n 70\n0\n  9\n$DIMALTD\n 70\n3\n  9\n$DIMALTF\n 40\n0.03937007874\n  9\n$DIMLFAC\n 40\n1.0\n  9\n$DIMTOFL\n 70\n1\n  9\n$DIMTVP\n 40\n0.0\n  9\n$DIMTIX\n 70\n0\n  9\n$DIMSOXD\n 70\n0\n  9\n$DIMSAH\n 70\n0\n  9\n$DIMBLK1\n  1\n\n  9\n$DIMBLK2\n  1\n\n  9\n$DIMSTYLE\n  2\nISO-25\n  9\n$DIMCLRD\n 70\n0\n  9\n$DIMCLRE\n 70\n0\n  9\n$DIMCLRT\n 70\n0\n  9\n$DIMTFAC\n 40\n1.0\n  9\n$DIMGAP\n 40\n0.625\n  9\n$DIMJUST\n 70\n0\n  9\n$DIMSD1\n 70\n0\n  9\n$DIMSD2\n 70\n0\n  9\n$DIMTOLJ\n 70\n0\n  9\n$DIMTZIN\n 70\n8\n  9\n$DIMALTZ\n 70\n0\n  9\n$DIMALTTZ\n 70\n0\n  9\n$DIMUPT\n 70\n0\n  9\n$DIMDEC\n 70\n2\n  9\n$DIMTDEC\n 70\n2\n  9\n$DIMALTU\n 70\n2\n  9\n$DIMALTTD\n 70\n3\n  9\n$DIMTXSTY\n  7\nStandard\n  9\n$DIMAUNIT\n 70\n0\n  9\n$DIMADEC\n 70\n0\n  9\n$DIMALTRND\n 40\n0.0\n  9\n$DIMAZIN\n 70\n0\n  9\n$DIMDSEP\n 70\n44\n  9\n$DIMATFIT\n 70\n3\n  9\n$DIMFRAC\n 70\n0\n  9\n$DIMLDRBLK\n  1\n\n  9\n$DIMLUNIT\n 70\n2\n  9\n$DIMLWD\n 70\n-2\n  9\n$DIMLWE\n 70\n-2\n  9\n$DIMTMOVE\n 70\n0\n  9\n$DIMFXL\n 40\n1.0\n  9\n$DIMFXLON\n 70\n0\n  9\n$DIMJOGANG\n 40\n0.785398163397\n  9\n$DIMTFILL\n 70\n0\n  9\n$DIMTFILLCLR\n 70\n0\n  9\n$DIMARCSYM\n 70\n0\n  9\n$DIMLTYPE\n  6\n\n  9\n$DIMLTEX1\n  6\n\n  9\n$DIMLTEX2\n  6\n\n  9\n$DIMTXTDIRECTION\n 70\n0\n  9\n$LUNITS\n 70\n2\n  9\n$LUPREC\n 70\n4\n  9\n$SKETCHINC\n 40\n1.0\n  9\n$FILLETRAD\n 40\n10.0\n  9\n$AUNITS\n 70\n0\n  9\n$AUPREC\n 70\n2\n  9\n$MENU\n  1\n.\n  9\n$ELEVATION\n 40\n0.0\n  9\n$PELEVATION\n 40\n0.0\n  9\n$THICKNESS\n 40\n0.0\n  9\n$LIMCHECK\n 70\n0\n  9\n$CHAMFERA\n 40\n0.0\n  9\n$CHAMFERB\n 40\n0.0\n  9\n$CHAMFERC\n 40\n0.0\n  9\n$CHAMFERD\n 40\n0.0\n  9\n$SKPOLY\n 70\n0\n  9\n$TDCREATE\n 40\n2461367.7113194442\n  9\n$TDUCREATE\n 40\n2458532.153996898\n  9\n$TDUPDATE\n 40\n2461367.7113194442\n  9\n$TDUUPDATE\n 40\n2458532.1544311\n  9\n$TDINDWG\n 40\n0.0\n  9\n$TDUSRTIMER\n 40\n0.0\n  9\n$USRTIMER\n 70\n1\n  9\n$ANGBASE\n 50\n0.0\n  9\n$ANGDIR\n 70\n0\n  9\n$PDMODE\n 70\n0\n  9\n$PDSIZE\n 40\n0.0\n  9\n$PLINEWID\n 40\n0.0\n  9\n$SPLFRAME\n 70\n0\n  9\n$SPLINETYPE\n 70\n6\n  9\n$SPLINESEGS\n 70\n8\n  9\n$HANDSEED\n  5\n@@SEED@@\n  9\n$SURFTAB1\n 70\n6\n  9\n$SURFTAB2\n 70\n6\n  9\n$SURFTYPE\n 70\n6\n  9\n$SURFU\n 70\n6\n  9\n$SURFV\n 70\n6\n  9\n$UCSBASE\n  2\n\n  9\n$UCSNAME\n  2\n\n  9\n$UCSORG\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$UCSXDIR\n 10\n1.0\n 20\n0.0\n 30\n0.0\n  9\n$UCSYDIR\n 10\n0.0\n 20\n1.0\n 30\n0.0\n  9\n$UCSORTHOREF\n  2\n\n  9\n$UCSORTHOVIEW\n 70\n0\n  9\n$UCSORGTOP\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$UCSORGBOTTOM\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$UCSORGLEFT\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$UCSORGRIGHT\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$UCSORGFRONT\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$UCSORGBACK\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSBASE\n  2\n\n  9\n$PUCSNAME\n  2\n\n  9\n$PUCSORG\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSXDIR\n 10\n1.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSYDIR\n 10\n0.0\n 20\n1.0\n 30\n0.0\n  9\n$PUCSORTHOREF\n  2\n\n  9\n$PUCSORTHOVIEW\n 70\n0\n  9\n$PUCSORGTOP\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSORGBOTTOM\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSORGLEFT\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSORGRIGHT\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSORGFRONT\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSORGBACK\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$USERI1\n 70\n0\n  9\n$USERI2\n 70\n0\n  9\n$USERI3\n 70\n0\n  9\n$USERI4\n 70\n0\n  9\n$USERI5\n 70\n0\n  9\n$USERR1\n 40\n0.0\n  9\n$USERR2\n 40\n0.0\n  9\n$USERR3\n 40\n0.0\n  9\n$USERR4\n 40\n0.0\n  9\n$USERR5\n 40\n0.0\n  9\n$WORLDVIEW\n 70\n1\n  9\n$SHADEDGE\n 70\n3\n  9\n$SHADEDIF\n 70\n70\n  9\n$TILEMODE\n 70\n1\n  9\n$MAXACTVP\n 70\n64\n  9\n$PINSBASE\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PLIMCHECK\n 70\n0\n  9\n$PEXTMIN\n 10\n1e+20\n 20\n1e+20\n 30\n1e+20\n  9\n$PEXTMAX\n 10\n-1e+20\n 20\n-1e+20\n 30\n-1e+20\n  9\n$PLIMMIN\n 10\n0.0\n 20\n0.0\n  9\n$PLIMMAX\n 10\n420.0\n 20\n297.0\n  9\n$UNITMODE\n 70\n0\n  9\n$VISRETAIN\n 70\n1\n  9\n$PLINEGEN\n 70\n0\n  9\n$PSLTSCALE\n 70\n1\n  9\n$TREEDEPTH\n 70\n3020\n  9\n$CMLSTYLE\n  2\nStandard\n  9\n$CMLJUST\n 70\n0\n  9\n$CMLSCALE\n 40\n20.0\n  9\n$PROXYGRAPHICS\n 70\n1\n  9\n$MEASUREMENT\n 70\n1\n  9\n$CELWEIGHT\n370\n-1\n  9\n$ENDCAPS\n280\n0\n  9\n$JOINSTYLE\n280\n0\n  9\n$LWDISPLAY\n290\n0\n  9\n$INSUNITS\n 70\n@@INS@@\n  9\n$HYPERLINKBASE\n  1\n\n  9\n$STYLESHEET\n  1\n\n  9\n$XEDIT\n290\n1\n  9\n$CEPSNTYPE\n380\n0\n  9\n$PSTYLEMODE\n290\n1\n  9\n$FINGERPRINTGUID\n  2\n{405ABC62-28C5-4870-A32F-B859DE7A5B9A}\n  9\n$VERSIONGUID\n  2\n{04704DA5-5119-468B-AD4A-F677B646A605}\n  9\n$EXTNAMES\n290\n1\n  9\n$PSVPSCALE\n 40\n0.0\n  9\n$OLESTARTUP\n290\n0\n  9\n$SORTENTS\n280\n127\n  9\n$INDEXCTL\n280\n0\n  9\n$HIDETEXT\n280\n1\n  9\n$XCLIPFRAME\n280\n1\n  9\n$HALOGAP\n280\n0\n  9\n$OBSCOLOR\n 70\n257\n  9\n$OBSLTYPE\n280\n0\n  9\n$INTERSECTIONDISPLAY\n280\n0\n  9\n$INTERSECTIONCOLOR\n 70\n257\n  9\n$DIMASSOC\n280\n2\n  9\n$PROJECTNAME\n  1\n\n  9\n$CAMERADISPLAY\n290\n0\n  9\n$LENSLENGTH\n 40\n50.0\n  9\n$CAMERAHEIGHT\n 40\n0.0\n  9\n$STEPSPERSEC\n 40\n24.0\n  9\n$STEPSIZE\n 40\n100.0\n  9\n$3DDWFPREC\n 40\n2.0\n  9\n$PSOLWIDTH\n 40\n0.005\n  9\n$PSOLHEIGHT\n 40\n0.08\n  9\n$LOFTANG1\n 40\n1.570796326795\n  9\n$LOFTANG2\n 40\n1.570796326795\n  9\n$LOFTMAG1\n 40\n0.0\n  9\n$LOFTMAG2\n 40\n0.0\n  9\n$LOFTPARAM\n 70\n7\n  9\n$LOFTNORMALS\n280\n1\n  9\n$LATITUDE\n 40\n37.795\n  9\n$LONGITUDE\n 40\n-122.394\n  9\n$NORTHDIRECTION\n 40\n0.0\n  9\n$TIMEZONE\n 70\n-8000\n  9\n$LIGHTGLYPHDISPLAY\n280\n1\n  9\n$TILEMODELIGHTSYNCH\n280\n1\n  9\n$CMATERIAL\n347\n20\n  9\n$SOLIDHIST\n280\n0\n  9\n$SHOWHIST\n280\n1\n  9\n$DWFFRAME\n280\n2\n  9\n$DGNFRAME\n280\n2\n  9\n$REALWORLDSCALE\n290\n1\n  9\n$INTERFERECOLOR\n 62\n256\n  9\n$CSHADOW\n280\n0\n  9\n$SHADOWPLANELOCATION\n 40\n0.0\n  0\nENDSEC\n  0\nSECTION\n  2\nCLASSES\n  0\nCLASS\n  1\nACDBDICTIONARYWDFLT\n  2\nAcDbDictionaryWithDefault\n  3\nObjectDBX Classes\n 90\n0\n 91\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nSUN\n  2\nAcDbSun\n  3\nSCENEOE\n 90\n1153\n 91\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nVISUALSTYLE\n  2\nAcDbVisualStyle\n  3\nObjectDBX Classes\n 90\n4095\n 91\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nMATERIAL\n  2\nAcDbMaterial\n  3\nObjectDBX Classes\n 90\n1153\n 91\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nSCALE\n  2\nAcDbScale\n  3\nObjectDBX Classes\n 90\n1153\n 91\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nTABLESTYLE\n  2\nAcDbTableStyle\n  3\nObjectDBX Classes\n 90\n4095\n 91\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nMLEADERSTYLE\n  2\nAcDbMLeaderStyle\n  3\nACDB_MLEADERSTYLE_CLASS\n 90\n4095\n 91\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nDICTIONARYVAR\n  2\nAcDbDictionaryVar\n  3\nObjectDBX Classes\n 90\n0\n 91\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nCELLSTYLEMAP\n  2\nAcDbCellStyleMap\n  3\nObjectDBX Classes\n 90\n1152\n 91\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nMENTALRAYRENDERSETTINGS\n  2\nAcDbMentalRayRenderSettings\n  3\nSCENEOE\n 90\n1024\n 91\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nACDBDETAILVIEWSTYLE\n  2\nAcDbDetailViewStyle\n  3\nObjectDBX Classes\n 90\n1025\n 91\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nACDBSECTIONVIEWSTYLE\n  2\nAcDbSectionViewStyle\n  3\nObjectDBX Classes\n 90\n1025\n 91\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nRASTERVARIABLES\n  2\nAcDbRasterVariables\n  3\nISM\n 90\n0\n 91\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nACDBPLACEHOLDER\n  2\nAcDbPlaceHolder\n  3\nObjectDBX Classes\n 90\n0\n 91\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nLAYOUT\n  2\nAcDbLayout\n  3\nObjectDBX Classes\n 90\n0\n 91\n0\n280\n0\n281\n0\n  0\nENDSEC\n  0\nSECTION\n  2\nTABLES\n  0\nTABLE\n  2\nVPORT\n  5\n8\n330\n0\n100\nAcDbSymbolTable\n 70\n1\n  0\nVPORT\n  5\n23\n330\n8\n100\nAcDbSymbolTableRecord\n100\nAcDbViewportTableRecord\n  2\n*Active\n 70\n0\n 10\n0.0\n 20\n0.0\n 11\n1.0\n 21\n1.0\n 12\n0.0\n 22\n0.0\n 13\n0.0\n 23\n0.0\n 14\n0.5\n 24\n0.5\n 15\n0.5\n 25\n0.5\n 16\n0.0\n 26\n0.0\n 36\n1.0\n 17\n0.0\n 27\n0.0\n 37\n0.0\n 40\n1000.0\n 41\n1.34\n 42\n50.0\n 43\n0.0\n 44\n0.0\n 50\n0.0\n 51\n0.0\n 71\n0\n 72\n1000\n 73\n1\n 74\n3\n 75\n0\n 76\n0\n 77\n0\n 78\n0\n281\n0\n 65\n0\n146\n0.0\n  0\nENDTAB\n  0\nTABLE\n  2\nLTYPE\n  5\n2\n330\n0\n100\nAcDbSymbolTable\n 70\n4\n  0\nLTYPE\n  5\n24\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLinetypeTableRecord\n  2\nByBlock\n 70\n0\n  3\n\n 72\n65\n 73\n0\n 40\n0.0\n  0\nLTYPE\n  5\n25\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLinetypeTableRecord\n  2\nByLayer\n 70\n0\n  3\n\n 72\n65\n 73\n0\n 40\n0.0\n  0\nLTYPE\n  5\n26\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLinetypeTableRecord\n  2\nContinuous\n 70\n0\n  3\n\n 72\n65\n 73\n0\n 40\n0.0\n", "ltype": "  0\nLTYPE\n  5\n@@H@@\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLinetypeTableRecord\n  2\n@@LTN@@\n 70\n0\n  3\nPDF dashed __ __ __\n 72\n65\n 73\n2\n 40\n@@LTT@@\n 49\n@@LTD@@\n 74\n0\n 49\n@@LTG@@\n 74\n0\n", "between": "  0\nENDTAB\n  0\nTABLE\n  2\nLAYER\n  5\n1\n330\n0\n100\nAcDbSymbolTable\n 70\n3\n  0\nLAYER\n  5\n27\n330\n1\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n  2\n0\n 70\n0\n 62\n7\n  6\nContinuous\n370\n-3\n390\n13\n347\n21\n  0\nLAYER\n  5\n28\n330\n1\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n  2\nDefpoints\n 70\n0\n 62\n7\n  6\nContinuous\n290\n0\n370\n-3\n390\n13\n347\n21\n", "layer": "  0\nLAYER\n  5\n@@H@@\n330\n1\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n  2\n@@NAME@@\n 70\n0\n 62\n@@ACI@@\n@@TC@@  6\nContinuous\n370\n@@LW@@\n390\n13\n347\n21\n", "mid": "  0\nENDTAB\n  0\nTABLE\n  2\nSTYLE\n  5\n5\n330\n0\n100\nAcDbSymbolTable\n 70\n2\n  0\nSTYLE\n  5\n29\n330\n5\n100\nAcDbSymbolTableRecord\n100\nAcDbTextStyleTableRecord\n  2\nStandard\n 70\n0\n 40\n0.0\n 41\n1.0\n 50\n0.0\n 71\n0\n 42\n2.5\n  3\ntxt\n  4\n\n  0\nSTYLE\n  5\n31\n330\n5\n100\nAcDbSymbolTableRecord\n100\nAcDbTextStyleTableRecord\n  2\nCJK\n 70\n0\n 40\n0.0\n 41\n1.0\n 50\n0.0\n 71\n0\n 42\n2.5\n  3\n@@FONT@@\n  4\n@@BIG@@\n  0\nENDTAB\n  0\nTABLE\n  2\nVIEW\n  5\n7\n330\n0\n100\nAcDbSymbolTable\n 70\n0\n  0\nENDTAB\n  0\nTABLE\n  2\nUCS\n  5\n6\n330\n0\n100\nAcDbSymbolTable\n 70\n0\n  0\nENDTAB\n  0\nTABLE\n  2\nAPPID\n  5\n3\n330\n0\n100\nAcDbSymbolTable\n 70\n3\n  0\nAPPID\n  5\n2A\n330\n3\n100\nAcDbSymbolTableRecord\n100\nAcDbRegAppTableRecord\n  2\nACAD\n 70\n0\n  0\nAPPID\n  5\n32\n330\n3\n100\nAcDbSymbolTableRecord\n100\nAcDbRegAppTableRecord\n  2\nHATCHBACKGROUNDCOLOR\n 70\n0\n  0\nAPPID\n  5\n33\n330\n3\n100\nAcDbSymbolTableRecord\n100\nAcDbRegAppTableRecord\n  2\nEZDXF\n 70\n0\n  0\nENDTAB\n  0\nTABLE\n  2\nDIMSTYLE\n  5\n4\n330\n0\n100\nAcDbSymbolTable\n 70\n1\n100\nAcDbDimStyleTable\n  0\nDIMSTYLE\n105\n2B\n330\n4\n100\nAcDbSymbolTableRecord\n100\nAcDbDimStyleTableRecord\n  2\nStandard\n 70\n0\n 40\n1.0\n 41\n2.5\n 42\n0.625\n 43\n3.75\n 44\n1.25\n 45\n0.0\n 46\n0.0\n 47\n0.0\n 48\n0.0\n 49\n2.5\n140\n2.5\n141\n2.5\n142\n0.0\n143\n0.03937007874\n144\n1.0\n145\n0.0\n146\n1.0\n147\n0.625\n148\n0.0\n 69\n0\n 70\n0\n 71\n0\n 72\n0\n 73\n0\n 74\n0\n 75\n0\n 76\n0\n 77\n1\n 78\n8\n 79\n3\n170\n0\n171\n3\n172\n1\n173\n0\n174\n0\n175\n0\n176\n0\n177\n0\n178\n0\n179\n2\n271\n2\n272\n2\n273\n2\n274\n3\n275\n0\n276\n0\n277\n2\n278\n44\n279\n0\n280\n0\n281\n0\n282\n0\n283\n0\n284\n8\n285\n0\n286\n0\n288\n0\n289\n3\n290\n0\n371\n-2\n372\n-2\n  0\nENDTAB\n  0\nTABLE\n  2\nBLOCK_RECORD\n  5\n9\n330\n0\n100\nAcDbSymbolTable\n 70\n2\n  0\nBLOCK_RECORD\n  5\n17\n330\n9\n100\nAcDbSymbolTableRecord\n100\nAcDbBlockTableRecord\n  2\n*Model_Space\n340\n1A\n 70\n0\n280\n1\n281\n0\n  0\nBLOCK_RECORD\n  5\n1B\n330\n9\n100\nAcDbSymbolTableRecord\n100\nAcDbBlockTableRecord\n  2\n*Paper_Space\n340\n1E\n 70\n0\n280\n1\n281\n0\n  0\nENDTAB\n  0\nENDSEC\n  0\nSECTION\n  2\nBLOCKS\n  0\nBLOCK\n  5\n18\n330\n17\n100\nAcDbEntity\n  8\n0\n100\nAcDbBlockBegin\n  2\n*Model_Space\n 70\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  3\n*Model_Space\n  1\n\n  0\nENDBLK\n  5\n19\n330\n17\n100\nAcDbEntity\n  8\n0\n100\nAcDbBlockEnd\n  0\nBLOCK\n  5\n1C\n330\n1B\n100\nAcDbEntity\n  8\n0\n100\nAcDbBlockBegin\n  2\n*Paper_Space\n 70\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  3\n*Paper_Space\n  1\n\n  0\nENDBLK\n  5\n1D\n330\n1B\n100\nAcDbEntity\n  8\n0\n100\nAcDbBlockEnd\n  0\nENDSEC\n  0\nSECTION\n  2\nENTITIES\n", "tail": "  0\nENDSEC\n  0\nSECTION\n  2\nOBJECTS\n  0\nDICTIONARY\n  5\nA\n330\n0\n100\nAcDbDictionary\n281\n1\n  3\nACAD_COLOR\n350\nB\n  3\nACAD_GROUP\n350\nC\n  3\nACAD_LAYOUT\n350\nD\n  3\nACAD_MATERIAL\n350\nE\n  3\nACAD_MLEADERSTYLE\n350\nF\n  3\nACAD_MLINESTYLE\n350\n10\n  3\nACAD_PLOTSETTINGS\n350\n11\n  3\nACAD_PLOTSTYLENAME\n350\n12\n  3\nACAD_SCALELIST\n350\n14\n  3\nACAD_TABLESTYLE\n350\n15\n  3\nACAD_VISUALSTYLE\n350\n16\n  3\nEZDXF_META\n350\n2D\n  0\nDICTIONARY\n  5\nB\n330\nA\n100\nAcDbDictionary\n281\n1\n  0\nDICTIONARY\n  5\nC\n330\nA\n100\nAcDbDictionary\n281\n1\n  0\nDICTIONARY\n  5\nD\n330\nA\n100\nAcDbDictionary\n281\n1\n  3\nModel\n350\n1A\n  3\nLayout1\n350\n1E\n  0\nDICTIONARY\n  5\nE\n330\nA\n100\nAcDbDictionary\n281\n1\n  3\nByBlock\n350\n1F\n  3\nByLayer\n350\n20\n  3\nGlobal\n350\n21\n  0\nDICTIONARY\n  5\nF\n330\nA\n100\nAcDbDictionary\n281\n1\n  3\nStandard\n350\n2C\n  0\nDICTIONARY\n  5\n10\n330\nA\n100\nAcDbDictionary\n281\n1\n  3\nStandard\n350\n22\n  0\nDICTIONARY\n  5\n11\n330\nA\n100\nAcDbDictionary\n281\n1\n  0\nACDBDICTIONARYWDFLT\n  5\n12\n330\nA\n100\nAcDbDictionary\n281\n1\n  3\nNormal\n350\n13\n100\nAcDbDictionaryWithDefault\n340\n13\n  0\nACDBPLACEHOLDER\n  5\n13\n330\n12\n  0\nDICTIONARY\n  5\n14\n330\nA\n100\nAcDbDictionary\n281\n1\n  0\nDICTIONARY\n  5\n15\n330\nA\n100\nAcDbDictionary\n281\n1\n  0\nDICTIONARY\n  5\n16\n330\nA\n100\nAcDbDictionary\n281\n1\n  0\nLAYOUT\n  5\n1A\n330\nD\n100\nAcDbPlotSettings\n  1\n\n  4\nA3\n  6\n\n 40\n7.5\n 41\n20.0\n 42\n7.5\n 43\n20.0\n 44\n420.0\n 45\n297.0\n 46\n0.0\n 47\n0.0\n 48\n0.0\n 49\n0.0\n140\n0.0\n141\n0.0\n142\n1.0\n143\n1.0\n 70\n1024\n 72\n1\n 73\n0\n 74\n5\n  7\n\n 75\n16\n 76\n0\n 77\n2\n 78\n300\n147\n1.0\n148\n0.0\n149\n0.0\n100\nAcDbLayout\n  1\nModel\n 70\n1\n 71\n0\n 10\n0.0\n 20\n0.0\n 11\n420.0\n 21\n297.0\n 12\n0.0\n 22\n0.0\n 32\n0.0\n 14\n1e+20\n 24\n1e+20\n 34\n1e+20\n 15\n-1e+20\n 25\n-1e+20\n 35\n-1e+20\n146\n0.0\n 13\n0.0\n 23\n0.0\n 33\n0.0\n 16\n1.0\n 26\n0.0\n 36\n0.0\n 17\n0.0\n 27\n1.0\n 37\n0.0\n 76\n1\n330\n17\n  0\nLAYOUT\n  5\n1E\n330\nD\n100\nAcDbPlotSettings\n  1\n\n  4\nA3\n  6\n\n 40\n7.5\n 41\n20.0\n 42\n7.5\n 43\n20.0\n 44\n420.0\n 45\n297.0\n 46\n0.0\n 47\n0.0\n 48\n0.0\n 49\n0.0\n140\n0.0\n141\n0.0\n142\n1.0\n143\n1.0\n 70\n0\n 72\n1\n 73\n0\n 74\n5\n  7\n\n 75\n16\n 76\n0\n 77\n2\n 78\n300\n147\n1.0\n148\n0.0\n149\n0.0\n100\nAcDbLayout\n  1\nLayout1\n 70\n1\n 71\n1\n 10\n0.0\n 20\n0.0\n 11\n420.0\n 21\n297.0\n 12\n0.0\n 22\n0.0\n 32\n0.0\n 14\n1e+20\n 24\n1e+20\n 34\n1e+20\n 15\n-1e+20\n 25\n-1e+20\n 35\n-1e+20\n146\n0.0\n 13\n0.0\n 23\n0.0\n 33\n0.0\n 16\n1.0\n 26\n0.0\n 36\n0.0\n 17\n0.0\n 27\n1.0\n 37\n0.0\n 76\n1\n330\n1B\n  0\nMATERIAL\n  5\n1F\n102\n{ACAD_REACTORS\n330\nE\n102\n}\n330\nE\n100\nAcDbMaterial\n  1\nByBlock\n  2\n\n 70\n0\n 40\n1.0\n 71\n1\n 41\n1.0\n 91\n-1023410177\n 42\n1.0\n 72\n1\n  3\n\n 73\n1\n 74\n1\n 75\n1\n 44\n0.5\n 73\n0\n 45\n1.0\n 46\n1.0\n 77\n1\n  4\n\n 78\n1\n 79\n1\n170\n1\n 48\n1.0\n171\n1\n  6\n\n172\n1\n173\n1\n174\n1\n140\n1.0\n141\n1.0\n175\n1\n  7\n\n176\n1\n177\n1\n178\n1\n143\n1.0\n179\n1\n  8\n\n270\n1\n271\n1\n272\n1\n145\n1.0\n146\n1.0\n273\n1\n  9\n\n274\n1\n275\n1\n276\n1\n 42\n1.0\n 72\n1\n  3\n\n 73\n1\n 74\n1\n 75\n1\n 94\n63\n  0\nMATERIAL\n  5\n20\n102\n{ACAD_REACTORS\n330\nE\n102\n}\n330\nE\n100\nAcDbMaterial\n  1\nByLayer\n  2\n\n 70\n0\n 40\n1.0\n 71\n1\n 41\n1.0\n 91\n-1023410177\n 42\n1.0\n 72\n1\n  3\n\n 73\n1\n 74\n1\n 75\n1\n 44\n0.5\n 73\n0\n 45\n1.0\n 46\n1.0\n 77\n1\n  4\n\n 78\n1\n 79\n1\n170\n1\n 48\n1.0\n171\n1\n  6\n\n172\n1\n173\n1\n174\n1\n140\n1.0\n141\n1.0\n175\n1\n  7\n\n176\n1\n177\n1\n178\n1\n143\n1.0\n179\n1\n  8\n\n270\n1\n271\n1\n272\n1\n145\n1.0\n146\n1.0\n273\n1\n  9\n\n274\n1\n275\n1\n276\n1\n 42\n1.0\n 72\n1\n  3\n\n 73\n1\n 74\n1\n 75\n1\n 94\n63\n  0\nMATERIAL\n  5\n21\n102\n{ACAD_REACTORS\n330\nE\n102\n}\n330\nE\n100\nAcDbMaterial\n  1\nGlobal\n  2\n\n 70\n0\n 40\n1.0\n 71\n1\n 41\n1.0\n 91\n-1023410177\n 42\n1.0\n 72\n1\n  3\n\n 73\n1\n 74\n1\n 75\n1\n 44\n0.5\n 73\n0\n 45\n1.0\n 46\n1.0\n 77\n1\n  4\n\n 78\n1\n 79\n1\n170\n1\n 48\n1.0\n171\n1\n  6\n\n172\n1\n173\n1\n174\n1\n140\n1.0\n141\n1.0\n175\n1\n  7\n\n176\n1\n177\n1\n178\n1\n143\n1.0\n179\n1\n  8\n\n270\n1\n271\n1\n272\n1\n145\n1.0\n146\n1.0\n273\n1\n  9\n\n274\n1\n275\n1\n276\n1\n 42\n1.0\n 72\n1\n  3\n\n 73\n1\n 74\n1\n 75\n1\n 94\n63\n  0\nMLINESTYLE\n  5\n22\n102\n{ACAD_REACTORS\n330\n10\n102\n}\n330\n10\n100\nAcDbMlineStyle\n  2\nStandard\n 70\n0\n  3\n\n 62\n256\n 51\n90.0\n 52\n90.0\n 71\n2\n 49\n0.5\n 62\n256\n  6\nBYLAYER\n 49\n-0.5\n 62\n256\n  6\nBYLAYER\n  0\nMLEADERSTYLE\n  5\n2C\n102\n{ACAD_REACTORS\n330\nF\n102\n}\n330\nF\n100\nAcDbMLeaderStyle\n179\n2\n170\n2\n171\n1\n172\n0\n 90\n2\n 40\n0.0\n 41\n0.0\n173\n1\n 91\n-1056964608\n 92\n-2\n290\n1\n 42\n2.0\n291\n1\n 43\n8.0\n  3\nStandard\n 44\n4.0\n300\n\n342\n29\n174\n1\n175\n1\n176\n0\n178\n1\n 93\n-1056964608\n 45\n4.0\n292\n0\n297\n0\n 46\n4.0\n 94\n-1056964608\n 47\n1.0\n 49\n1.0\n140\n1.0\n294\n1\n141\n0.0\n177\n0\n142\n1.0\n295\n0\n296\n0\n143\n3.75\n271\n0\n272\n9\n273\n9\n  0\nDICTIONARY\n  5\n2D\n330\nA\n100\nAcDbDictionary\n280\n1\n281\n1\n  3\nCREATED_BY_EZDXF\n350\n2E\n  3\nWRITTEN_BY_EZDXF\n350\n34\n  0\nDICTIONARYVAR\n  5\n2E\n330\n2D\n100\nDictionaryVariables\n280\n0\n  1\n1.4.5 @ 2026-11-22T09:04:18.306680+00:00\n  0\nDICTIONARYVAR\n  5\n34\n330\n2D\n100\nDictionaryVariables\n280\n0\n  1\n1.4.5 @ 2026-11-22T09:04:18.307379+00:00\n  0\nENDSEC\n  0\nEOF\n", "ms": "17"}, "R2000": {"pre": "  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1015\n  9\n$ACADMAINTVER\n 70\n6\n  9\n$DWGCODEPAGE\n  3\nANSI_1252\n  9\n$INSBASE\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$EXTMIN\n 10\n1e+20\n 20\n1e+20\n 30\n1e+20\n  9\n$EXTMAX\n 10\n-1e+20\n 20\n-1e+20\n 30\n-1e+20\n  9\n$LIMMIN\n 10\n0.0\n 20\n0.0\n  9\n$LIMMAX\n 10\n420.0\n 20\n297.0\n  9\n$ORTHOMODE\n 70\n0\n  9\n$REGENMODE\n 70\n1\n  9\n$FILLMODE\n 70\n1\n  9\n$QTEXTMODE\n 70\n0\n  9\n$MIRRTEXT\n 70\n1\n  9\n$LTSCALE\n 40\n1.0\n  9\n$ATTMODE\n 70\n1\n  9\n$TEXTSIZE\n 40\n2.5\n  9\n$TRACEWID\n 40\n1.0\n  9\n$TEXTSTYLE\n  7\nStandard\n  9\n$CLAYER\n  8\n0\n  9\n$CELTYPE\n  6\nByLayer\n  9\n$CECOLOR\n 62\n256\n  9\n$CELTSCALE\n 40\n1.0\n  9\n$DISPSILH\n 70\n0\n  9\n$DIMSCALE\n 40\n1.0\n  9\n$DIMASZ\n 40\n2.5\n  9\n$DIMEXO\n 40\n0.625\n  9\n$DIMDLI\n 40\n3.75\n  9\n$DIMRND\n 40\n0.0\n  9\n$DIMDLE\n 40\n0.0\n  9\n$DIMEXE\n 40\n1.25\n  9\n$DIMTP\n 40\n0.0\n  9\n$DIMTM\n 40\n0.0\n  9\n$DIMTXT\n 40\n2.5\n  9\n$DIMCEN\n 40\n2.5\n  9\n$DIMTSZ\n 40\n0.0\n  9\n$DIMTOL\n 70\n0\n  9\n$DIMLIM\n 70\n0\n  9\n$DIMTIH\n 70\n0\n  9\n$DIMTOH\n 70\n0\n  9\n$DIMSE1\n 70\n0\n  9\n$DIMSE2\n 70\n0\n  9\n$DIMTAD\n 70\n1\n  9\n$DIMZIN\n 70\n8\n  9\n$DIMBLK\n  1\n\n  9\n$DIMASO\n 70\n1\n  9\n$DIMSHO\n 70\n1\n  9\n$DIMPOST\n  1\n\n  9\n$DIMAPOST\n  1\n\n  9\n$DIMALT\n 70\n0\n  9\n$DIMALTD\n 70\n3\n  9\n$DIMALTF\n 40\n0.03937007874\n  9\n$DIMLFAC\n 40\n1.0\n  9\n$DIMTOFL\n 70\n1\n  9\n$DIMTVP\n 40\n0.0\n  9\n$DIMTIX\n 70\n0\n  9\n$DIMSOXD\n 70\n0\n  9\n$DIMSAH\n 70\n0\n  9\n$DIMBLK1\n  1\n\n  9\n$DIMBLK2\n  1\n\n  9\n$DIMSTYLE\n  2\nISO-25\n  9\n$DIMCLRD\n 70\n0\n  9\n$DIMCLRE\n 70\n0\n  9\n$DIMCLRT\n 70\n0\n  9\n$DIMTFAC\n 40\n1.0\n  9\n$DIMGAP\n 40\n0.625\n  9\n$DIMJUST\n 70\n0\n  9\n$DIMSD1\n 70\n0\n  9\n$DIMSD2\n 70\n0\n  9\n$DIMTOLJ\n 70\n0\n  9\n$DIMTZIN\n 70\n8\n  9\n$DIMALTZ\n 70\n0\n  9\n$DIMALTTZ\n 70\n0\n  9\n$DIMUPT\n 70\n0\n  9\n$DIMDEC\n 70\n2\n  9\n$DIMTDEC\n 70\n2\n  9\n$DIMALTU\n 70\n2\n  9\n$DIMALTTD\n 70\n3\n  9\n$DIMTXSTY\n  7\nStandard\n  9\n$DIMAUNIT\n 70\n0\n  9\n$DIMADEC\n 70\n0\n  9\n$DIMALTRND\n 40\n0.0\n  9\n$DIMAZIN\n 70\n0\n  9\n$DIMDSEP\n 70\n44\n  9\n$DIMATFIT\n 70\n3\n  9\n$DIMFRAC\n 70\n0\n  9\n$DIMLDRBLK\n  1\n\n  9\n$DIMLUNIT\n 70\n2\n  9\n$DIMLWD\n 70\n-2\n  9\n$DIMLWE\n 70\n-2\n  9\n$DIMTMOVE\n 70\n0\n  9\n$LUNITS\n 70\n2\n  9\n$LUPREC\n 70\n4\n  9\n$SKETCHINC\n 40\n1.0\n  9\n$FILLETRAD\n 40\n10.0\n  9\n$AUNITS\n 70\n0\n  9\n$AUPREC\n 70\n2\n  9\n$MENU\n  1\n.\n  9\n$ELEVATION\n 40\n0.0\n  9\n$PELEVATION\n 40\n0.0\n  9\n$THICKNESS\n 40\n0.0\n  9\n$LIMCHECK\n 70\n0\n  9\n$CHAMFERA\n 40\n0.0\n  9\n$CHAMFERB\n 40\n0.0\n  9\n$CHAMFERC\n 40\n0.0\n  9\n$CHAMFERD\n 40\n0.0\n  9\n$SKPOLY\n 70\n0\n  9\n$TDCREATE\n 40\n2461367.7113194442\n  9\n$TDUCREATE\n 40\n2458532.153996898\n  9\n$TDUPDATE\n 40\n2461367.7113194442\n  9\n$TDUUPDATE\n 40\n2458532.1544311\n  9\n$TDINDWG\n 40\n0.0\n  9\n$TDUSRTIMER\n 40\n0.0\n  9\n$USRTIMER\n 70\n1\n  9\n$ANGBASE\n 50\n0.0\n  9\n$ANGDIR\n 70\n0\n  9\n$PDMODE\n 70\n0\n  9\n$PDSIZE\n 40\n0.0\n  9\n$PLINEWID\n 40\n0.0\n  9\n$SPLFRAME\n 70\n0\n  9\n$SPLINETYPE\n 70\n6\n  9\n$SPLINESEGS\n 70\n8\n  9\n$HANDSEED\n  5\n@@SEED@@\n  9\n$SURFTAB1\n 70\n6\n  9\n$SURFTAB2\n 70\n6\n  9\n$SURFTYPE\n 70\n6\n  9\n$SURFU\n 70\n6\n  9\n$SURFV\n 70\n6\n  9\n$UCSBASE\n  2\n\n  9\n$UCSNAME\n  2\n\n  9\n$UCSORG\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$UCSXDIR\n 10\n1.0\n 20\n0.0\n 30\n0.0\n  9\n$UCSYDIR\n 10\n0.0\n 20\n1.0\n 30\n0.0\n  9\n$UCSORTHOREF\n  2\n\n  9\n$UCSORTHOVIEW\n 70\n0\n  9\n$UCSORGTOP\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$UCSORGBOTTOM\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$UCSORGLEFT\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$UCSORGRIGHT\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$UCSORGFRONT\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$UCSORGBACK\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSBASE\n  2\n\n  9\n$PUCSNAME\n  2\n\n  9\n$PUCSORG\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSXDIR\n 10\n1.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSYDIR\n 10\n0.0\n 20\n1.0\n 30\n0.0\n  9\n$PUCSORTHOREF\n  2\n\n  9\n$PUCSORTHOVIEW\n 70\n0\n  9\n$PUCSORGTOP\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSORGBOTTOM\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSORGLEFT\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSORGRIGHT\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSORGFRONT\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PUCSORGBACK\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$USERI1\n 70\n0\n  9\n$USERI2\n 70\n0\n  9\n$USERI3\n 70\n0\n  9\n$USERI4\n 70\n0\n  9\n$USERI5\n 70\n0\n  9\n$USERR1\n 40\n0.0\n  9\n$USERR2\n 40\n0.0\n  9\n$USERR3\n 40\n0.0\n  9\n$USERR4\n 40\n0.0\n  9\n$USERR5\n 40\n0.0\n  9\n$WORLDVIEW\n 70\n1\n  9\n$SHADEDGE\n 70\n3\n  9\n$SHADEDIF\n 70\n70\n  9\n$TILEMODE\n 70\n1\n  9\n$MAXACTVP\n 70\n64\n  9\n$PINSBASE\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  9\n$PLIMCHECK\n 70\n0\n  9\n$PEXTMIN\n 10\n1e+20\n 20\n1e+20\n 30\n1e+20\n  9\n$PEXTMAX\n 10\n-1e+20\n 20\n-1e+20\n 30\n-1e+20\n  9\n$PLIMMIN\n 10\n0.0\n 20\n0.0\n  9\n$PLIMMAX\n 10\n420.0\n 20\n297.0\n  9\n$UNITMODE\n 70\n0\n  9\n$VISRETAIN\n 70\n1\n  9\n$PLINEGEN\n 70\n0\n  9\n$PSLTSCALE\n 70\n1\n  9\n$TREEDEPTH\n 70\n3020\n  9\n$CMLSTYLE\n  2\nStandard\n  9\n$CMLJUST\n 70\n0\n  9\n$CMLSCALE\n 40\n20.0\n  9\n$PROXYGRAPHICS\n 70\n1\n  9\n$MEASUREMENT\n 70\n1\n  9\n$CELWEIGHT\n370\n-1\n  9\n$ENDCAPS\n280\n0\n  9\n$JOINSTYLE\n280\n0\n  9\n$LWDISPLAY\n290\n0\n  9\n$INSUNITS\n 70\n@@INS@@\n  9\n$HYPERLINKBASE\n  1\n\n  9\n$STYLESHEET\n  1\n\n  9\n$XEDIT\n290\n1\n  9\n$CEPSNTYPE\n380\n0\n  9\n$PSTYLEMODE\n290\n1\n  9\n$FINGERPRINTGUID\n  2\n{99C3273E-07D3-42FE-91C9-CAD6A2EC353B}\n  9\n$VERSIONGUID\n  2\n{2DE236D8-6303-4E21-A0C1-033DB67A7F75}\n  9\n$EXTNAMES\n290\n1\n  9\n$PSVPSCALE\n 40\n0.0\n  9\n$OLESTARTUP\n290\n0\n  0\nENDSEC\n  0\nSECTION\n  2\nCLASSES\n  0\nCLASS\n  1\nACDBDICTIONARYWDFLT\n  2\nAcDbDictionaryWithDefault\n  3\nObjectDBX Classes\n 90\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nSUN\n  2\nAcDbSun\n  3\nSCENEOE\n 90\n1153\n280\n0\n281\n0\n  0\nCLASS\n  1\nVISUALSTYLE\n  2\nAcDbVisualStyle\n  3\nObjectDBX Classes\n 90\n4095\n280\n0\n281\n0\n  0\nCLASS\n  1\nMATERIAL\n  2\nAcDbMaterial\n  3\nObjectDBX Classes\n 90\n1153\n280\n0\n281\n0\n  0\nCLASS\n  1\nSCALE\n  2\nAcDbScale\n  3\nObjectDBX Classes\n 90\n1153\n280\n0\n281\n0\n  0\nCLASS\n  1\nTABLESTYLE\n  2\nAcDbTableStyle\n  3\nObjectDBX Classes\n 90\n4095\n280\n0\n281\n0\n  0\nCLASS\n  1\nMLEADERSTYLE\n  2\nAcDbMLeaderStyle\n  3\nACDB_MLEADERSTYLE_CLASS\n 90\n4095\n280\n0\n281\n0\n  0\nCLASS\n  1\nDICTIONARYVAR\n  2\nAcDbDictionaryVar\n  3\nObjectDBX Classes\n 90\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nCELLSTYLEMAP\n  2\nAcDbCellStyleMap\n  3\nObjectDBX Classes\n 90\n1152\n280\n0\n281\n0\n  0\nCLASS\n  1\nMENTALRAYRENDERSETTINGS\n  2\nAcDbMentalRayRenderSettings\n  3\nSCENEOE\n 90\n1024\n280\n0\n281\n0\n  0\nCLASS\n  1\nACDBDETAILVIEWSTYLE\n  2\nAcDbDetailViewStyle\n  3\nObjectDBX Classes\n 90\n1025\n280\n0\n281\n0\n  0\nCLASS\n  1\nACDBSECTIONVIEWSTYLE\n  2\nAcDbSectionViewStyle\n  3\nObjectDBX Classes\n 90\n1025\n280\n0\n281\n0\n  0\nCLASS\n  1\nRASTERVARIABLES\n  2\nAcDbRasterVariables\n  3\nISM\n 90\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nACDBPLACEHOLDER\n  2\nAcDbPlaceHolder\n  3\nObjectDBX Classes\n 90\n0\n280\n0\n281\n0\n  0\nCLASS\n  1\nLAYOUT\n  2\nAcDbLayout\n  3\nObjectDBX Classes\n 90\n0\n280\n0\n281\n0\n  0\nENDSEC\n  0\nSECTION\n  2\nTABLES\n  0\nTABLE\n  2\nVPORT\n  5\n8\n330\n0\n100\nAcDbSymbolTable\n 70\n1\n  0\nVPORT\n  5\n23\n330\n8\n100\nAcDbSymbolTableRecord\n100\nAcDbViewportTableRecord\n  2\n*Active\n 70\n0\n 10\n0.0\n 20\n0.0\n 11\n1.0\n 21\n1.0\n 12\n0.0\n 22\n0.0\n 13\n0.0\n 23\n0.0\n 14\n0.5\n 24\n0.5\n 15\n0.5\n 25\n0.5\n 16\n0.0\n 26\n0.0\n 36\n1.0\n 17\n0.0\n 27\n0.0\n 37\n0.0\n 40\n1000.0\n 41\n1.34\n 42\n50.0\n 43\n0.0\n 44\n0.0\n 50\n0.0\n 51\n0.0\n 71\n0\n 72\n1000\n 73\n1\n 74\n3\n 75\n0\n 76\n0\n 77\n0\n 78\n0\n281\n0\n 65\n0\n146\n0.0\n  0\nENDTAB\n  0\nTABLE\n  2\nLTYPE\n  5\n2\n330\n0\n100\nAcDbSymbolTable\n 70\n4\n  0\nLTYPE\n  5\n24\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLinetypeTableRecord\n  2\nByBlock\n 70\n0\n  3\n\n 72\n65\n 73\n0\n 40\n0.0\n  0\nLTYPE\n  5\n25\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLinetypeTableRecord\n  2\nByLayer\n 70\n0\n  3\n\n 72\n65\n 73\n0\n 40\n0.0\n  0\nLTYPE\n  5\n26\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLinetypeTableRecord\n  2\nContinuous\n 70\n0\n  3\n\n 72\n65\n 73\n0\n 40\n0.0\n", "ltype": "  0\nLTYPE\n  5\n@@H@@\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLinetypeTableRecord\n  2\n@@LTN@@\n 70\n0\n  3\nPDF dashed __ __ __\n 72\n65\n 73\n2\n 40\n@@LTT@@\n 49\n@@LTD@@\n 74\n0\n 49\n@@LTG@@\n 74\n0\n", "between": "  0\nENDTAB\n  0\nTABLE\n  2\nLAYER\n  5\n1\n330\n0\n100\nAcDbSymbolTable\n 70\n3\n  0\nLAYER\n  5\n27\n330\n1\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n  2\n0\n 70\n0\n 62\n7\n  6\nContinuous\n370\n-3\n390\n13\n  0\nLAYER\n  5\n28\n330\n1\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n  2\nDefpoints\n 70\n0\n 62\n7\n  6\nContinuous\n290\n0\n370\n-3\n390\n13\n", "layer": "  0\nLAYER\n  5\n@@H@@\n330\n1\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n  2\n@@NAME@@\n 70\n0\n 62\n@@ACI@@\n@@TC@@  6\nContinuous\n370\n@@LW@@\n390\n13\n", "mid": "  0\nENDTAB\n  0\nTABLE\n  2\nSTYLE\n  5\n5\n330\n0\n100\nAcDbSymbolTable\n 70\n2\n  0\nSTYLE\n  5\n29\n330\n5\n100\nAcDbSymbolTableRecord\n100\nAcDbTextStyleTableRecord\n  2\nStandard\n 70\n0\n 40\n0.0\n 41\n1.0\n 50\n0.0\n 71\n0\n 42\n2.5\n  3\ntxt\n  4\n\n  0\nSTYLE\n  5\n31\n330\n5\n100\nAcDbSymbolTableRecord\n100\nAcDbTextStyleTableRecord\n  2\nCJK\n 70\n0\n 40\n0.0\n 41\n1.0\n 50\n0.0\n 71\n0\n 42\n2.5\n  3\n@@FONT@@\n  4\n@@BIG@@\n  0\nENDTAB\n  0\nTABLE\n  2\nVIEW\n  5\n7\n330\n0\n100\nAcDbSymbolTable\n 70\n0\n  0\nENDTAB\n  0\nTABLE\n  2\nUCS\n  5\n6\n330\n0\n100\nAcDbSymbolTable\n 70\n0\n  0\nENDTAB\n  0\nTABLE\n  2\nAPPID\n  5\n3\n330\n0\n100\nAcDbSymbolTable\n 70\n3\n  0\nAPPID\n  5\n2A\n330\n3\n100\nAcDbSymbolTableRecord\n100\nAcDbRegAppTableRecord\n  2\nACAD\n 70\n0\n  0\nAPPID\n  5\n32\n330\n3\n100\nAcDbSymbolTableRecord\n100\nAcDbRegAppTableRecord\n  2\nHATCHBACKGROUNDCOLOR\n 70\n0\n  0\nAPPID\n  5\n33\n330\n3\n100\nAcDbSymbolTableRecord\n100\nAcDbRegAppTableRecord\n  2\nEZDXF\n 70\n0\n  0\nENDTAB\n  0\nTABLE\n  2\nDIMSTYLE\n  5\n4\n330\n0\n100\nAcDbSymbolTable\n 70\n1\n100\nAcDbDimStyleTable\n  0\nDIMSTYLE\n105\n2B\n330\n4\n100\nAcDbSymbolTableRecord\n100\nAcDbDimStyleTableRecord\n  2\nStandard\n 70\n0\n  3\n\n  4\n\n 40\n1.0\n 41\n2.5\n 42\n0.625\n 43\n3.75\n 44\n1.25\n 45\n0.0\n 46\n0.0\n 47\n0.0\n 48\n0.0\n140\n2.5\n141\n2.5\n142\n0.0\n143\n0.03937007874\n144\n1.0\n145\n0.0\n146\n1.0\n147\n0.625\n148\n0.0\n 71\n0\n 72\n0\n 73\n0\n 74\n0\n 75\n0\n 76\n0\n 77\n1\n 78\n8\n 79\n3\n170\n0\n171\n3\n172\n1\n173\n0\n174\n0\n175\n0\n176\n0\n177\n0\n178\n0\n179\n2\n271\n2\n272\n2\n273\n2\n274\n3\n275\n0\n276\n0\n277\n2\n278\n44\n279\n0\n280\n0\n281\n0\n282\n0\n283\n0\n284\n8\n285\n0\n286\n0\n288\n0\n289\n3\n371\n-2\n372\n-2\n  0\nENDTAB\n  0\nTABLE\n  2\nBLOCK_RECORD\n  5\n9\n330\n0\n100\nAcDbSymbolTable\n 70\n2\n  0\nBLOCK_RECORD\n  5\n17\n330\n9\n100\nAcDbSymbolTableRecord\n100\nAcDbBlockTableRecord\n  2\n*Model_Space\n340\n1A\n  0\nBLOCK_RECORD\n  5\n1B\n330\n9\n100\nAcDbSymbolTableRecord\n100\nAcDbBlockTableRecord\n  2\n*Paper_Space\n340\n1E\n  0\nENDTAB\n  0\nENDSEC\n  0\nSECTION\n  2\nBLOCKS\n  0\nBLOCK\n  5\n18\n330\n17\n100\nAcDbEntity\n  8\n0\n100\nAcDbBlockBegin\n  2\n*Model_Space\n 70\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  3\n*Model_Space\n  1\n\n  0\nENDBLK\n  5\n19\n330\n17\n100\nAcDbEntity\n  8\n0\n100\nAcDbBlockEnd\n  0\nBLOCK\n  5\n1C\n330\n1B\n100\nAcDbEntity\n  8\n0\n100\nAcDbBlockBegin\n  2\n*Paper_Space\n 70\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  3\n*Paper_Space\n  1\n\n  0\nENDBLK\n  5\n1D\n330\n1B\n100\nAcDbEntity\n  8\n0\n100\nAcDbBlockEnd\n  0\nENDSEC\n  0\nSECTION\n  2\nENTITIES\n", "tail": "  0\nENDSEC\n  0\nSECTION\n  2\nOBJECTS\n  0\nDICTIONARY\n  5\nA\n330\n0\n100\nAcDbDictionary\n281\n1\n  3\nACAD_COLOR\n350\nB\n  3\nACAD_GROUP\n350\nC\n  3\nACAD_LAYOUT\n350\nD\n  3\nACAD_MATERIAL\n350\nE\n  3\nACAD_MLEADERSTYLE\n350\nF\n  3\nACAD_MLINESTYLE\n350\n10\n  3\nACAD_PLOTSETTINGS\n350\n11\n  3\nACAD_PLOTSTYLENAME\n350\n12\n  3\nACAD_SCALELIST\n350\n14\n  3\nACAD_TABLESTYLE\n350\n15\n  3\nACAD_VISUALSTYLE\n350\n16\n  3\nEZDXF_META\n350\n2D\n  0\nDICTIONARY\n  5\nB\n330\nA\n100\nAcDbDictionary\n281\n1\n  0\nDICTIONARY\n  5\nC\n330\nA\n100\nAcDbDictionary\n281\n1\n  0\nDICTIONARY\n  5\nD\n330\nA\n100\nAcDbDictionary\n281\n1\n  3\nModel\n350\n1A\n  3\nLayout1\n350\n1E\n  0\nDICTIONARY\n  5\nE\n330\nA\n100\nAcDbDictionary\n281\n1\n  3\nByBlock\n350\n1F\n  3\nByLayer\n350\n20\n  3\nGlobal\n350\n21\n  0\nDICTIONARY\n  5\nF\n330\nA\n100\nAcDbDictionary\n281\n1\n  3\nStandard\n350\n2C\n  0\nDICTIONARY\n  5\n10\n330\nA\n100\nAcDbDictionary\n281\n1\n  3\nStandard\n350\n22\n  0\nDICTIONARY\n  5\n11\n330\nA\n100\nAcDbDictionary\n281\n1\n  0\nACDBDICTIONARYWDFLT\n  5\n12\n330\nA\n100\nAcDbDictionary\n281\n1\n  3\nNormal\n350\n13\n100\nAcDbDictionaryWithDefault\n340\n13\n  0\nACDBPLACEHOLDER\n  5\n13\n330\n12\n  0\nDICTIONARY\n  5\n14\n330\nA\n100\nAcDbDictionary\n281\n1\n  0\nDICTIONARY\n  5\n15\n330\nA\n100\nAcDbDictionary\n281\n1\n  0\nDICTIONARY\n  5\n16\n330\nA\n100\nAcDbDictionary\n281\n1\n  0\nLAYOUT\n  5\n1A\n330\nD\n100\nAcDbPlotSettings\n  1\n\n  4\nA3\n  6\n\n 40\n7.5\n 41\n20.0\n 42\n7.5\n 43\n20.0\n 44\n420.0\n 45\n297.0\n 46\n0.0\n 47\n0.0\n 48\n0.0\n 49\n0.0\n140\n0.0\n141\n0.0\n142\n1.0\n143\n1.0\n 70\n1024\n 72\n1\n 73\n0\n 74\n5\n  7\n\n 75\n16\n 76\n0\n 77\n2\n 78\n300\n147\n1.0\n148\n0.0\n149\n0.0\n100\nAcDbLayout\n  1\nModel\n 70\n1\n 71\n0\n 10\n0.0\n 20\n0.0\n 11\n420.0\n 21\n297.0\n 12\n0.0\n 22\n0.0\n 32\n0.0\n 14\n1e+20\n 24\n1e+20\n 34\n1e+20\n 15\n-1e+20\n 25\n-1e+20\n 35\n-1e+20\n146\n0.0\n 13\n0.0\n 23\n0.0\n 33\n0.0\n 16\n1.0\n 26\n0.0\n 36\n0.0\n 17\n0.0\n 27\n1.0\n 37\n0.0\n 76\n1\n330\n17\n  0\nLAYOUT\n  5\n1E\n330\nD\n100\nAcDbPlotSettings\n  1\n\n  4\nA3\n  6\n\n 40\n7.5\n 41\n20.0\n 42\n7.5\n 43\n20.0\n 44\n420.0\n 45\n297.0\n 46\n0.0\n 47\n0.0\n 48\n0.0\n 49\n0.0\n140\n0.0\n141\n0.0\n142\n1.0\n143\n1.0\n 70\n0\n 72\n1\n 73\n0\n 74\n5\n  7\n\n 75\n16\n 76\n0\n 77\n2\n 78\n300\n147\n1.0\n148\n0.0\n149\n0.0\n100\nAcDbLayout\n  1\nLayout1\n 70\n1\n 71\n1\n 10\n0.0\n 20\n0.0\n 11\n420.0\n 21\n297.0\n 12\n0.0\n 22\n0.0\n 32\n0.0\n 14\n1e+20\n 24\n1e+20\n 34\n1e+20\n 15\n-1e+20\n 25\n-1e+20\n 35\n-1e+20\n146\n0.0\n 13\n0.0\n 23\n0.0\n 33\n0.0\n 16\n1.0\n 26\n0.0\n 36\n0.0\n 17\n0.0\n 27\n1.0\n 37\n0.0\n 76\n1\n330\n1B\n  0\nMATERIAL\n  5\n1F\n102\n{ACAD_REACTORS\n330\nE\n102\n}\n330\nE\n100\nAcDbMaterial\n  1\nByBlock\n  2\n\n 70\n0\n 40\n1.0\n 71\n1\n 41\n1.0\n 91\n-1023410177\n 42\n1.0\n 72\n1\n  3\n\n 73\n1\n 74\n1\n 75\n1\n 44\n0.5\n 73\n0\n 45\n1.0\n 46\n1.0\n 77\n1\n  4\n\n 78\n1\n 79\n1\n170\n1\n 48\n1.0\n171\n1\n  6\n\n172\n1\n173\n1\n174\n1\n140\n1.0\n141\n1.0\n175\n1\n  7\n\n176\n1\n177\n1\n178\n1\n143\n1.0\n179\n1\n  8\n\n270\n1\n271\n1\n272\n1\n145\n1.0\n146\n1.0\n273\n1\n  9\n\n274\n1\n275\n1\n276\n1\n 42\n1.0\n 72\n1\n  3\n\n 73\n1\n 74\n1\n 75\n1\n 94\n63\n  0\nMATERIAL\n  5\n20\n102\n{ACAD_REACTORS\n330\nE\n102\n}\n330\nE\n100\nAcDbMaterial\n  1\nByLayer\n  2\n\n 70\n0\n 40\n1.0\n 71\n1\n 41\n1.0\n 91\n-1023410177\n 42\n1.0\n 72\n1\n  3\n\n 73\n1\n 74\n1\n 75\n1\n 44\n0.5\n 73\n0\n 45\n1.0\n 46\n1.0\n 77\n1\n  4\n\n 78\n1\n 79\n1\n170\n1\n 48\n1.0\n171\n1\n  6\n\n172\n1\n173\n1\n174\n1\n140\n1.0\n141\n1.0\n175\n1\n  7\n\n176\n1\n177\n1\n178\n1\n143\n1.0\n179\n1\n  8\n\n270\n1\n271\n1\n272\n1\n145\n1.0\n146\n1.0\n273\n1\n  9\n\n274\n1\n275\n1\n276\n1\n 42\n1.0\n 72\n1\n  3\n\n 73\n1\n 74\n1\n 75\n1\n 94\n63\n  0\nMATERIAL\n  5\n21\n102\n{ACAD_REACTORS\n330\nE\n102\n}\n330\nE\n100\nAcDbMaterial\n  1\nGlobal\n  2\n\n 70\n0\n 40\n1.0\n 71\n1\n 41\n1.0\n 91\n-1023410177\n 42\n1.0\n 72\n1\n  3\n\n 73\n1\n 74\n1\n 75\n1\n 44\n0.5\n 73\n0\n 45\n1.0\n 46\n1.0\n 77\n1\n  4\n\n 78\n1\n 79\n1\n170\n1\n 48\n1.0\n171\n1\n  6\n\n172\n1\n173\n1\n174\n1\n140\n1.0\n141\n1.0\n175\n1\n  7\n\n176\n1\n177\n1\n178\n1\n143\n1.0\n179\n1\n  8\n\n270\n1\n271\n1\n272\n1\n145\n1.0\n146\n1.0\n273\n1\n  9\n\n274\n1\n275\n1\n276\n1\n 42\n1.0\n 72\n1\n  3\n\n 73\n1\n 74\n1\n 75\n1\n 94\n63\n  0\nMLINESTYLE\n  5\n22\n102\n{ACAD_REACTORS\n330\n10\n102\n}\n330\n10\n100\nAcDbMlineStyle\n  2\nStandard\n 70\n0\n  3\n\n 62\n256\n 51\n90.0\n 52\n90.0\n 71\n2\n 49\n0.5\n 62\n256\n  6\nBYLAYER\n 49\n-0.5\n 62\n256\n  6\nBYLAYER\n  0\nMLEADERSTYLE\n  5\n2C\n102\n{ACAD_REACTORS\n330\nF\n102\n}\n330\nF\n100\nAcDbMLeaderStyle\n179\n2\n170\n2\n171\n1\n172\n0\n 90\n2\n 40\n0.0\n 41\n0.0\n173\n1\n 91\n-1056964608\n 92\n-2\n290\n1\n 42\n2.0\n291\n1\n 43\n8.0\n  3\nStandard\n 44\n4.0\n300\n\n342\n29\n174\n1\n175\n1\n176\n0\n178\n1\n 93\n-1056964608\n 45\n4.0\n292\n0\n297\n0\n 46\n4.0\n 94\n-1056964608\n 47\n1.0\n 49\n1.0\n140\n1.0\n294\n1\n141\n0.0\n177\n0\n142\n1.0\n295\n0\n296\n0\n143\n3.75\n271\n0\n272\n9\n273\n9\n  0\nDICTIONARY\n  5\n2D\n330\nA\n100\nAcDbDictionary\n280\n1\n281\n1\n  3\nCREATED_BY_EZDXF\n350\n2E\n  3\nWRITTEN_BY_EZDXF\n350\n34\n  0\nDICTIONARYVAR\n  5\n2E\n330\n2D\n100\nDictionaryVariables\n280\n0\n  1\n1.4.5 @ 2026-11-22T09:04:18.310955+00:00\n  0\nDICTIONARYVAR\n  5\n34\n330\n2D\n100\nDictionaryVariables\n280\n0\n  1\n1.4.5 @ 2026-11-22T09:04:18.312220+00:00\n  0\nENDSEC\n  0\nEOF\n", "ms": "17"}, "aci": [0, 16711680, 16776960, 65280, 65535, 255, 16711935, 16777215, 8421504, 12632256, 16711680, 16744319, 10813440, 10834514, 8323072, 8339263, 4980736, 4990502, 2490368, 2495251, 16727808, 16752511, 10823936, 10839890, 8331008, 8343359, 4985600, 4992806, 2492672, 2496275, 16744192, 16760703, 10834432, 10845266, 8339200, 8347455, 4990464, 4995366, 2495232, 2497555, 16760576, 16768895, 10845184, 10850642, 8347392, 8351551, 4995328, 4997670, 2497536, 2498835, 16776960, 16777087, 10855680, 10855762, 8355584, 8355647, 5000192, 5000230, 2500096, 2500115, 12582656, 14679935, 8168704, 9545042, 6258432, 7307071, 3755008, 4344870, 1844736, 2172435, 8388352, 12582783, 5416192, 8168786, 4161280, 6258495, 2509824, 3755046, 1254912, 1844755, 4194048, 10485631, 2729216, 6792530, 2064128, 5209919, 1264640, 3099686, 599552, 1517075, 65280, 8388479, 42240, 5416274, 32512, 4161343, 19456, 2509862, 9728, 1254931, 65343, 8388511, 42281, 5416295, 32543, 4161359, 19475, 2509871, 9737, 1267735, 65407, 8388543, 42322, 5416316, 32575, 4161375, 19494, 2509881, 9747, 1267740, 65471, 8388575, 42364, 5416337, 32607, 4161391, 19513, 2509890, 9756, 1267800, 65535, 8388607, 42405, 5416357, 32639, 4161407, 19532, 2509900, 9766, 1267800, 49151, 8380415, 31909, 5411237, 24447, 4157311, 14668, 2507390, 7206, 1267800, 32767, 8372223, 21157, 5405861, 16255, 4153215, 9804, 2505086, 4902, 1252440, 16383, 8364031, 10661, 5400485, 8063, 4149119, 4940, 2502526, 2342, 1251160, 255, 8355839, 165, 5395109, 127, 4145023, 76, 2500222, 38, 1250136, 4129023, 10452991, 2687141, 6771365, 2031743, 5193599, 1245260, 3090046, 589862, 1512280, 8323327, 12550143, 5374117, 8147621, 4128895, 6242175, 2490444, 3745406, 1245222, 1839960, 12517631, 14647295, 8126629, 9523877, 6226047, 7290751, 3735628, 4335180, 1835046, 5772120, 16711935, 16744447, 10813605, 10834597, 8323199, 8339327, 4980812, 4990540, 2490406, 5772120, 16711871, 16744415, 10813564, 10834577, 8323167, 8339311, 4980793, 4990530, 2490396, 5772120, 16711807, 16744383, 10813522, 10834556, 8323135, 8339295, 4980774, 4990521, 2490387, 5772060, 16711743, 16744351, 10813481, 10834535, 8323103, 8339279, 4980755, 4990511, 2490377, 5772055, 0, 6645093, 6710886, 10066329, 13421772, 16777215]};
@@ -652,6 +849,14 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     return thr;
   }
 
+  function binarize(gray, w, h, photo, threshold) {
+    var g = photo ? adaptive(gray, w, h) : gray;
+    var thr = photo ? 127 : (threshold > 0 ? threshold : Math.min(otsu(g), 200));
+    var out = new Uint8Array(w * h);
+    for (var i = 0; i < out.length; i++) out[i] = g[i] <= thr ? 0 : 255;
+    return { bin: out, threshold: thr };
+  }
+
   // gray: Uint8Array(w*h)，深色為線條。回傳像素座標折線（y 向下）
   function traceBitmap(gray, w, h, opt) {
     opt = opt || {};
@@ -731,7 +936,10 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       paths.push(lp);
     }
 
-    var minSpur = opt.minSpur != null ? opt.minSpur : 6, minIso = opt.minIso != null ? opt.minIso : 10, tol = opt.tol != null ? opt.tol : 1.2;
+    var minLen = opt.minLen > 0 ? opt.minLen : 0;
+    var minSpur = opt.minSpur != null ? opt.minSpur : Math.max(6, Math.round(minLen * 0.75));
+    var minIso = opt.minIso != null ? opt.minIso : Math.max(10, Math.round(minLen));
+    var tol = opt.tol != null ? opt.tol : 1.2;
     var out = [];
     for (i = 0; i < paths.length; i++) {
       var p = paths[i], a0 = p[0], a1 = p[p.length - 1];
@@ -742,8 +950,12 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       }
       var pts = new Array(p.length);
       for (var m = 0; m < p.length; m++) pts[m] = [(p[m] % W) - 0.5, ((p[m] / W) | 0) - 0.5];
-      var sp = simplify(pts, tol), flat = [];
-      for (m = 0; m < sp.length; m++) flat.push(sp[m][0], sp[m][1]);
+      var sp = simplify(pts, tol), flat = [], totLen = 0;
+      for (m = 0; m < sp.length; m++) {
+        flat.push(sp[m][0], sp[m][1]);
+        if (m > 0) totLen += Math.hypot(sp[m][0] - sp[m - 1][0], sp[m][1] - sp[m - 1][1]);
+      }
+      if (minLen > 0 && totLen < minLen) continue;
       if (flat.length >= 4) out.push({ pts: flat, closed: false });
     }
     return { polys: out, threshold: thr };
@@ -801,8 +1013,43 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     return { name: n, color: p.color, w: lw };
   }
 
-  /* sheets: [{data:{w,h,polys,texts}, scale:N, geo:{src:[[x,y]..],dst:[[E,N]..]}}]
-     opt: {unit, layerMode, font, textFactor, ver:'R2010'|'R2000', hatch, textFit, layerMap:{大寫原名:{name,aci}}} */
+  /* ---------- 頁面旋轉／微調傾角 ---------- */
+  function rotateData(data, degCW) {
+    var d = ((degCW || 0) % 360 + 360) % 360;
+    if (d < 1e-6 || Math.abs(d - 360) < 1e-6) return data;
+    // PDF/CAD 座標為 Y 向上，順時針旋轉 degCW 等價於數學角度 -degCW
+    var rad = -d * Math.PI / 180, cs = Math.cos(rad), sn = Math.sin(rad);
+    var W = data.w, H = data.h, cx = W / 2, cy = H / 2;
+    var corners = [[0, 0], [W, 0], [W, H], [0, H]].map(function (c) {
+      var x = c[0] - cx, y = c[1] - cy;
+      return [x * cs - y * sn, x * sn + y * cs];
+    });
+    var mnx = Math.min(corners[0][0], corners[1][0], corners[2][0], corners[3][0]);
+    var mny = Math.min(corners[0][1], corners[1][1], corners[2][1], corners[3][1]);
+    var mxx = Math.max(corners[0][0], corners[1][0], corners[2][0], corners[3][0]);
+    var mxy = Math.max(corners[0][1], corners[1][1], corners[2][1], corners[3][1]);
+    var nW = mxx - mnx, nH = mxy - mny;
+    function rx(x, y) { return (x - cx) * cs - (y - cy) * sn - mnx; }
+    function ry(x, y) { return (x - cx) * sn + (y - cy) * cs - mny; }
+    function rArr(a) {
+      var out = new Array(a.length);
+      for (var i = 0; i < a.length; i += 2) { out[i] = rx(a[i], a[i + 1]); out[i + 1] = ry(a[i], a[i + 1]); }
+      return out;
+    }
+    var polys = data.polys.map(function (p) {
+      var q = { pts: rArr(p.pts), closed: p.closed, kind: p.kind, color: p.color, w: p.w, dash: p.dash, dp: p.dp, layer: p.layer, fid: p.fid };
+      if (p.circle) q.circle = [rx(p.circle[0], p.circle[1]), ry(p.circle[0], p.circle[1]), p.circle[2]];
+      if (p.v) { q.v = rArr(p.v); q.b = p.b; }
+      return q;
+    });
+    var texts = (data.texts || []).map(function (t) {
+      return { x: rx(t.x, t.y), y: ry(t.x, t.y), h: t.h, rot: t.rot - d, str: t.str, w: t.w, eol: t.eol };
+    });
+    return { w: nW, h: nH, polys: polys, texts: texts, images: data.images, kind: data.kind };
+  }
+
+  /* sheets: [{data:{w,h,polys,texts}, scale:N, geo:{src:[[x,y]..],dst:[[E,N]..]}, origin:[ox,oy]}]
+     opt: {unit, layerMode, font, textFactor, ver:'R2010'|'R2000', hatch, textFit, layerMap:{大寫原名:{name,aci}}, hiddenLayers:{大寫原名:true}} */
   function fitGeo(g) { // 最小平方相似轉換（縮放＋旋轉＋平移），回傳 {a,b,ox,oy,res[]}
     var n = g && g.src ? Math.min(g.src.length, g.dst.length) : 0; if (n < 2) return null;
     var mx = 0, my = 0, MX = 0, MY = 0, i;
@@ -814,13 +1061,19 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     for (i = 0; i < n; i++) res.push(Math.hypot(ox + a * g.src[i][0] - bb * g.src[i][1] - g.dst[i][0], oy + bb * g.src[i][0] + a * g.src[i][1] - g.dst[i][1]));
     return { a: a, b: bb, ox: ox, oy: oy, res: res };
   }
+  function sheetXform(sh, unit, offX) {
+    var unitMM = { mm: 1, cm: 10, m: 1000 }[unit] || 1;
+    var k = PT_MM * (sh.scale || 1) / unitMM, g = fitGeo(sh.geo);
+    if (g) return { a: g.a, b: g.b, ox: g.ox, oy: g.oy, k: Math.hypot(g.a, g.b), rotD: Math.atan2(g.b, g.a) * 180 / Math.PI, isGeo: true };
+    var org = sh.origin || [0, 0];
+    return { a: k, b: 0, ox: (offX || 0) - org[0] * k, oy: -org[1] * k, k: k, rotD: 0, isGeo: false };
+  }
   function buildDxf(sheets, opt, tpl) {
     var ver = opt.ver === 'R2000' ? 'R2000' : 'R2010', T = tpl[ver], old = ver === 'R2000';
     ACIP = tpl.aci;
-    var unitMM = { mm: 1, cm: 10, m: 1000 }[opt.unit] || 1;
     var ins = { mm: 4, cm: 5, m: 6 }[opt.unit] || 4;
     var hd = 0x100, layers = { '0': { name: '0', color: -1 }, 'DEFPOINTS': { name: 'Defpoints', color: -1 } }, order = [], ent = [], offX = 0;
-    var ms = T.ms, lts = {}, ltOrder = [], map = opt.layerMap || {};
+    var ms = T.ms, lts = {}, ltOrder = [], map = opt.layerMap || {}, hid = opt.hiddenLayers || {};
     function H() { return (hd++).toString(16).toUpperCase(); }
     function esc(s) { return old ? s.replace(/[^\x20-\x7e]/g, function (ch) { var cp = ch.charCodeAt(0); return cp >= 0xd800 && cp <= 0xdfff ? '' : '\\U+' + ('0000' + cp.toString(16).toUpperCase()).slice(-4); }) : s; }
     function tc(rgb) { return old || (rgb < 0x282828 && aci(rgb) === 7) ? '' : '420\n' + rgb + '\n'; }
@@ -839,13 +1092,18 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     function PY(x, y) { return num(toy + tb * x + ta * y); }
     var tf = opt.textFactor || 0.72;
     for (var s = 0; s < sheets.length; s++) {
-      var d = sheets[s].data, k = PT_MM * (sheets[s].scale || 1) / unitMM, g = fitGeo(sheets[s].geo), rotD = 0, i, j, e;
-      ta = k; tb = 0; tox = offX; toy = 0;
-      if (g) { ta = g.a; tb = g.b; tox = g.ox; toy = g.oy; k = Math.hypot(ta, tb); rotD = Math.atan2(tb, ta) * 180 / Math.PI; }
+      var d = sheets[s].data, xf = sheetXform(sheets[s], opt.unit, offX), k = xf.k, rotD = xf.rotD, i, j, e;
+      ta = xf.a; tb = xf.b; tox = xf.ox; toy = xf.oy;
       var fills = {};
-      if (opt.hatch) d.polys.forEach(function (p) { if (p.kind === 'F' && p.fid && p.closed && p.pts.length >= 6) (fills[p.fid] = fills[p.fid] || []).push(p); });
+      if (opt.hatch) d.polys.forEach(function (p) {
+        var rawL = layerOf(p, opt.layerMode).name.toUpperCase();
+        if (hid[rawL]) return;
+        if (p.kind === 'F' && p.fid && p.closed && p.pts.length >= 6) (fills[p.fid] = fills[p.fid] || []).push(p);
+      });
       for (i = 0; i < d.polys.length; i++) {
-        var p = d.polys[i], L = useLayer(layerOf(p, opt.layerMode)), ln = esc(L.name), pts = p.pts, n = pts.length / 2;
+        var p = d.polys[i], rawLayer = layerOf(p, opt.layerMode);
+        if (hid[rawLayer.name.toUpperCase()]) continue;
+        var L = useLayer(rawLayer), ln = esc(L.name), pts = p.pts, n = pts.length / 2;
         var ex = '';
         if (p.dash) ex += '  6\n' + (p.dp ? useLt(p.dp[0] * k, p.dp[1] * k) : useLt(8.5 * k, 4.25 * k)) + '\n';
         if (L.ent && p.color !== L.color) ex += ' 62\n' + aci(p.color) + '\n' + tc(p.color);
@@ -881,7 +1139,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
           ent.push(e);
         }
       }
-      if (d.texts && d.texts.length) {
+      if (d.texts && d.texts.length && !hid['TEXT']) {
         var tl = esc(useLayer({ name: 'TEXT', color: 0, w: -3 }).name);
         for (i = 0; i < d.texts.length; i++) {
           var t = d.texts[i], fit = opt.textFit && t.w > 0, ra = t.rot * Math.PI / 180, x2 = t.x + t.w * Math.cos(ra), y2 = t.y + t.w * Math.sin(ra);
@@ -889,7 +1147,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
             (fit ? ' 72\n5\n 11\n' + PX(x2, y2) + '\n 21\n' + PY(x2, y2) + '\n 31\n0\n' : '') + '100\nAcDbText\n');
         }
       }
-      if (!g) offX += d.w * k * 1.1;
+      if (!xf.isGeo) offX += d.w * k * 1.1;
     }
     var lay = '', ltr = '';
     for (i = 0; i < order.length; i++) {
@@ -938,11 +1196,109 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     return new Blob(parts.concat(cen, [new Uint8Array(e.buffer)]), { type: 'application/zip' });
   }
 
-  root.PDF2DXF = { fitGeo: fitGeo, straighten: straighten, adaptive: adaptive, joinPolys: joinPolys, clipData: clipData, layerOf: layerOf, mergeDashes: mergeDashes, extractVector: extractVector, traceBitmap: traceBitmap, buildDxf: buildDxf, zip: zip, PT_MM: PT_MM, otsu: otsu };
+  /* ---------- SVG 與 GeoJSON 匯出 ---------- */
+  function xmlEsc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function buildSvg(sheets, opt, tpl) {
+    var map = opt.layerMap || {}, hid = opt.hiddenLayers || {}, acip = tpl && tpl.aci ? tpl.aci : null;
+    var groups = {}, gOrder = [], offX = 0, mnx = 1e30, mny = 1e30, mxx = -1e30, mxy = -1e30;
+    function addG(nm) { if (!groups[nm]) { groups[nm] = []; gOrder.push(nm); } return groups[nm]; }
+    function upd(x, y) { if (x < mnx) mnx = x; if (x > mxx) mxx = x; if (y < mny) mny = y; if (y > mxy) mxy = y; }
+    var tf = opt.textFactor || 0.72;
+    for (var s = 0; s < sheets.length; s++) {
+      var d = sheets[s].data, xf = sheetXform(sheets[s], opt.unit, offX), k = xf.k;
+      function TX(x, y) { return xf.ox + xf.a * x - xf.b * y; }
+      function TY(x, y) { return -(xf.oy + xf.b * x + xf.a * y); } // SVG Y 向下
+      var defaultSw = Math.max(d.w * k * 0.0008, 1e-4);
+      for (var i = 0; i < d.polys.length; i++) {
+        var p = d.polys[i], raw = layerOf(p, opt.layerMode), rk = raw.name.toUpperCase();
+        if (hid[rk]) continue;
+        var mp = map[rk], ln = (mp && mp.name) ? mp.name : raw.name;
+        var colHex = (mp && mp.aci && acip && acip[mp.aci]) ? hex6(acip[mp.aci]) : hex6(p.color);
+        var col = colHex === 'FFFFFF' ? '#888888' : ('#' + colHex);
+        var sw = p.w > 0 ? Math.max(p.w * (sheets[s].scale || 1) / ({ mm: 1, cm: 10, m: 1000 }[opt.unit] || 1), defaultSw * 0.4) : defaultSw;
+        var dash = p.dash ? ' stroke-dasharray="' + num((p.dp ? p.dp[0] : 8.5) * k) + ' ' + num((p.dp ? p.dp[1] : 4.25) * k) + '"' : '';
+        var arr = addG(ln);
+        if (p.circle) {
+          var cx = TX(p.circle[0], p.circle[1]), cy = TY(p.circle[0], p.circle[1]), rr = p.circle[2] * k;
+          upd(cx - rr, cy - rr); upd(cx + rr, cy + rr);
+          arr.push('<circle cx="' + num(cx) + '" cy="' + num(cy) + '" r="' + num(rr) + '" fill="' + (opt.hatch && p.kind === 'F' ? col : 'none') + '" stroke="' + col + '" stroke-width="' + num(sw) + '"' + dash + '/>');
+        } else {
+          var pts = p.pts, pathD = '';
+          for (var j = 0; j < pts.length; j += 2) {
+            var x = TX(pts[j], pts[j + 1]), y = TY(pts[j], pts[j + 1]); upd(x, y);
+            pathD += (j === 0 ? 'M' : 'L') + num(x) + ' ' + num(y);
+          }
+          if (p.closed) pathD += 'Z';
+          var fill = (opt.hatch && p.kind === 'F' && p.closed) ? col : 'none';
+          arr.push('<path d="' + pathD + '" fill="' + fill + '" stroke="' + col + '" stroke-width="' + num(sw) + '" stroke-linejoin="round"' + dash + '/>');
+        }
+      }
+      if (d.texts && d.texts.length && !hid['TEXT']) {
+        var tmp = map['TEXT'], tln = (tmp && tmp.name) ? tmp.name : 'TEXT', tarr = addG(tln);
+        for (i = 0; i < d.texts.length; i++) {
+          var t = d.texts[i], tx = TX(t.x, t.y), ty = TY(t.x, t.y), fs = Math.max(t.h * tf * k, 1e-4), ang = -(t.rot + xf.rotD);
+          upd(tx, ty); upd(tx + fs, ty - fs);
+          tarr.push('<text x="' + num(tx) + '" y="' + num(ty) + '" font-size="' + num(fs) + '" font-family="Noto Sans TC,sans-serif" fill="#111111"' + (Math.abs(ang) > 0.01 ? ' transform="rotate(' + num(ang) + ' ' + num(tx) + ' ' + num(ty) + ')"' : '') + '>' + xmlEsc(t.str) + '</text>');
+        }
+      }
+      if (!xf.isGeo) offX += d.w * k * 1.1;
+    }
+    if (!isFinite(mnx) || mnx > mxx) { mnx = 0; mny = 0; mxx = 100; mxy = 100; }
+    var pad = Math.max(mxx - mnx, mxy - mny) * 0.02 || 1;
+    var vw = (mxx - mnx) + 2 * pad, vh = (mxy - mny) + 2 * pad;
+    var body = gOrder.map(function (ln) {
+      return '  <g id="' + xmlEsc(ln.replace(/\s+/g, '_')) + '" data-layer="' + xmlEsc(ln) + '">\n    ' + groups[ln].join('\n    ') + '\n  </g>';
+    }).join('\n');
+    return '<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + num(mnx - pad) + ' ' + num(mny - pad) + ' ' + num(vw) + ' ' + num(vh) + '" width="' + num(vw) + '" height="' + num(vh) + '">\n' + body + '\n</svg>\n';
+  }
+
+  function buildGeoJson(sheets, opt, tpl) {
+    var map = opt.layerMap || {}, hid = opt.hiddenLayers || {}, acip = tpl && tpl.aci ? tpl.aci : null;
+    var features = [], offX = 0, anyGeo = false, tf = opt.textFactor || 0.72;
+    for (var s = 0; s < sheets.length; s++) {
+      var d = sheets[s].data, xf = sheetXform(sheets[s], opt.unit, offX), k = xf.k;
+      if (xf.isGeo) anyGeo = true;
+      function TP(x, y) { return [+((xf.ox + xf.a * x - xf.b * y).toFixed(6)), +((xf.oy + xf.b * x + xf.a * y).toFixed(6))]; }
+      for (var i = 0; i < d.polys.length; i++) {
+        var p = d.polys[i], raw = layerOf(p, opt.layerMode), rk = raw.name.toUpperCase();
+        if (hid[rk]) continue;
+        var mp = map[rk], ln = (mp && mp.name) ? mp.name : raw.name;
+        var colHex = (mp && mp.aci && acip && acip[mp.aci]) ? hex6(acip[mp.aci]) : hex6(p.color);
+        var coords = [];
+        if (p.circle) {
+          for (var a = 0; a <= 64; a++) {
+            var th = a * 2 * Math.PI / 64;
+            coords.push(TP(p.circle[0] + p.circle[2] * Math.cos(th), p.circle[1] + p.circle[2] * Math.sin(th)));
+          }
+          features.push({ type: 'Feature', geometry: { type: (opt.hatch && p.kind === 'F') ? 'Polygon' : 'LineString', coordinates: (opt.hatch && p.kind === 'F') ? [coords] : coords }, properties: { layer: ln, color: '#' + colHex, kind: p.kind, dash: !!p.dash, width_mm: p.w || 0, circle: true } });
+        } else {
+          for (var j = 0; j < p.pts.length; j += 2) coords.push(TP(p.pts[j], p.pts[j + 1]));
+          if (p.closed && coords.length >= 3) {
+            if (coords[0][0] !== coords[coords.length - 1][0] || coords[0][1] !== coords[coords.length - 1][1]) coords.push(coords[0]);
+            var isPoly = (opt.hatch && p.kind === 'F') || p.kind === 'F';
+            features.push({ type: 'Feature', geometry: { type: isPoly ? 'Polygon' : 'LineString', coordinates: isPoly ? [coords] : coords }, properties: { layer: ln, color: '#' + colHex, kind: p.kind, dash: !!p.dash, width_mm: p.w || 0 } });
+          } else if (coords.length >= 2) {
+            features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: { layer: ln, color: '#' + colHex, kind: p.kind, dash: !!p.dash, width_mm: p.w || 0 } });
+          }
+        }
+      }
+      if (d.texts && d.texts.length && !hid['TEXT']) {
+        var tmp = map['TEXT'], tln = (tmp && tmp.name) ? tmp.name : 'TEXT';
+        for (i = 0; i < d.texts.length; i++) {
+          var t = d.texts[i];
+          features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: TP(t.x, t.y) }, properties: { layer: tln, text: t.str, height: +(t.h * tf * k).toFixed(4), rotation: +(t.rot + xf.rotD).toFixed(3) } });
+        }
+      }
+      if (!xf.isGeo) offX += d.w * k * 1.1;
+    }
+    return JSON.stringify({ type: 'FeatureCollection', metadata: { generator: 'pdf-dxf-converter', unit: opt.unit, georeferenced: anyGeo }, features: features }, null, 2);
+  }
+
+  root.PDF2DXF = { fitGeo: fitGeo, sheetXform: sheetXform, rotateData: rotateData, binarize: binarize, straighten: straighten, adaptive: adaptive, joinPolys: joinPolys, clipData: clipData, layerOf: layerOf, mergeDashes: mergeDashes, extractVector: extractVector, traceBitmap: traceBitmap, buildDxf: buildDxf, buildSvg: buildSvg, buildGeoJson: buildGeoJson, zip: zip, PT_MM: PT_MM, otsu: otsu, aci: aci };
   if (typeof WorkerGlobalScope !== 'undefined' && root instanceof WorkerGlobalScope) { // 背景執行掃描描線
     root.onmessage = function (ev) {
       var m = ev.data, g = m.gray;
-      try { if (m.photo) g = adaptive(g, m.w, m.h); var r = traceBitmap(g, m.w, m.h, m.opt); root.postMessage({ id: m.id, polys: r.polys.map(function (p) { return p.pts; }) }); }
+      try { if (m.photo) g = adaptive(g, m.w, m.h); var r = traceBitmap(g, m.w, m.h, m.opt); root.postMessage({ id: m.id, polys: r.polys.map(function (p) { return p.pts; }), threshold: r.threshold }); }
       catch (e) { root.postMessage({ id: m.id, error: String(e && e.message || e) }); }
     };
   }
@@ -956,6 +1312,129 @@ var PT_MM=PDF2DXF.PT_MM;
 if(typeof pdfjsLib==='undefined'){$('loadStatus').textContent='PDF 讀取元件沒有載入，請確認網路連線後重新整理頁面。';$('loadStatus').className='status bad';return;}
 pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
+/* ---------- 深淺色主題與多語系 (繁中 / EN) ---------- */
+var curLang=localStorage.getItem('pdf2dxf.lang')||'zh-Hant';
+var I18N={
+  'zh-Hant':{
+    title:'PDF 轉 DXF 工程圖轉換',subtitle:'向量 PDF 直接取出線條與文字，掃描圖以中心線描圖。檔案只在這台裝置的瀏覽器內處理，不會上傳。',
+    installApp:'安裝桌面 App',tabSettings:'檔案與設定',tabPreview:'圖面預覽',
+    s1Title:'選擇 PDF 或圖片',dropTitle:'點此選擇，或把 PDF、圖片拖進來',dropHint:'PDF、JPG、PNG、BMP、WebP，可多選或直接 Ctrl+V 貼上截圖',
+    trySample:'一鍵試用：',sampleVec:'範例：向量平面圖',sampleScan:'範例：掃描翻拍圖',
+    s2Title:'頁面與比例',scaleLabel:'圖面比例 1：',unitLabel:'DXF 繪圖單位',quickScale:'常用比例：',
+    scaleHint:'轉出後為實際尺寸。各頁比例不同時，在下方該頁的欄位另填；用預覽區的「量測與校正」可核對距離並修正比例。',
+    selAll:'全選',selNone:'全不選',clearFiles:'清除檔案',noFile:'尚未載入檔案',
+    s3Title:'轉換設定',presetSave:'存範本',presetDel:'刪範本',presetExp:'匯出',presetImp:'匯入',presetReset:'重設',
+    modeLabel:'頁面類型',layerModeLabel:'圖層分法',vecGroupTitle:'向量圖選項',fillModeLabel:'填滿區域處理',fontLabel:'文字字型',
+    optText:'文字轉為可編輯的 CAD 文字',optTfit:'文字寬度對齊原圖',optArc:'圓與圓弧轉為真正的圓弧物件',
+    optDashm:'共線的短線段合併為一條虛線',optJoin:'相接的線段接成聚合線，並刪除重複線',optPclip:'依 PDF 的裁切範圍與頁面邊界裁掉看不到的線',
+    scanGroupTitle:'掃描圖／圖片描線選項',optStraight:'掃描線條拉正（近似水平、垂直的線對齊）',optPhoto:'照片模式：翻拍圖片有陰影或光線不均時勾選',
+    dpiLabel:'掃描描線解析度',minSegLabel:'忽略短碎線（像素）',advTitle:'進階參數與圖層對應表',
+    tfLabel:'文字高度係數',thrLabel:'掃描黑白門檻（0 自動）',tolLabel:'描線簡化容差（像素）',
+    tfHint:'文字高度係數：CAD 字高約為 PDF 字級的 0.72 倍。調門檻時可在預覽區切「二值化」即時核對。',
+    lmapLabel:'圖層對應表（每行一筆：轉出的圖層名稱=新名稱,顏色號）',
+    lmapHint:'也可直接在右側預覽區的「圖層管理」視覺化勾選、改名與指定 CAD 色號（1–255），兩邊會自動同步。',
+    s4Title:'輸出',fmtLabel:'輸出格式',verLabel:'DXF 版本',outLabel:'多頁輸出方式',goBtn:'轉換並下載',
+    pvTitle:'預覽',vSrc:'原圖',vMix:'疊合',vOut:'轉換結果',vBin:'二值化',zFit:'符合寬度',
+    calBtn:'量測與校正',warpBtn:'四角拉正',geoBtn:'座標定位',cropBtn:'框選範圍',originBtn:'設原點',rotBtn:'旋轉／糾偏',layerMgrBtn:'圖層管理',
+    mixAlphaLabel:'底圖透明度',splitToggle:'拉霸對比（左原圖／右結果）',lmgrTitle:'圖層管理（勾選要顯示與匯出的圖層）',
+    lmAll:'全顯',lmNone:'全隱',lmInv:'反選',emptyTitle:'載入 PDF 或圖片後，圖面會顯示在這裡',
+    empty1:'選擇 PDF 或圖片（或點左側「一鍵試用」範例、或直接 Ctrl+V 貼上截圖）。',
+    empty2:'填圖面比例與繪圖單位，例如 1:100、公尺。',
+    empty3:'按「疊合」核對轉換結果，可用「圖層管理」過濾圖層。',
+    empty4:'按「轉換並下載」取得 DXF、SVG 或 GeoJSON。',
+    kZoom:'縮放',kPan:'拖曳',kView:'切換檢視',kEsc:'取消工具',kPaste:'貼上圖片',
+    helpTitle:'轉換範圍與工具說明',
+    help1:'向量 PDF：線段、折線、矩形原樣轉出；圓與圓弧轉為真正的圓弧物件，其他曲線轉為細分折線。PDF 保留圖層時，線條放回原圖層，文字統一放在 TEXT 圖層；PDF 內關閉的圖層不轉出。也可在「圖層管理」勾掉不要匯出的圖層。',
+    help2:'掃描圖／圖片：以線條中心描出折線放在 SCAN 圖層；可用「二值化」即時核對黑白門檻、「忽略短碎線」清除掃描雜訊，斜拍照片可先用「四角拉正」或「旋轉／糾偏」校正。',
+    help3:'比例、原點與座標定位：可點「量測與校正」核對距離與比例、「設原點」指定 (0, 0) 基準點，或用「座標定位」指定兩點以上實際座標（TWD97 請選公尺）；完成定位後亦支援匯出 GeoJSON 進 GIS 套繪。',
+    footPriv:'100% 瀏覽器本地運算，檔案不離開本機',footIssue:'問題回報'
+  },
+  'en':{
+    title:'PDF to DXF Engineering Converter',subtitle:'Extracts vector lines & text directly from PDFs, and traces scanned drawings by centerline. 100% local in your browser — files never leave your device.',
+    installApp:'Install App',tabSettings:'Files & Settings',tabPreview:'Preview',
+    s1Title:'Select PDF or Images',dropTitle:'Click to choose, or drop PDF / images here',dropHint:'PDF, JPG, PNG, BMP, WebP — multi-file or Ctrl+V paste',
+    trySample:'Try sample:',sampleVec:'Sample: Vector Plan',sampleScan:'Sample: Photo/Scan',
+    s2Title:'Pages & Scale',scaleLabel:'Drawing Scale 1:',unitLabel:'DXF Units',quickScale:'Quick scale:',
+    scaleHint:'Outputs true real-world dimensions. Override scale per page below, or use Measure & Calibrate in the preview.',
+    selAll:'Select All',selNone:'None',clearFiles:'Clear',noFile:'No files loaded yet',
+    s3Title:'Conversion Settings',presetSave:'Save',presetDel:'Delete',presetExp:'Export',presetImp:'Import',presetReset:'Reset',
+    modeLabel:'Page Mode',layerModeLabel:'Layer Grouping',vecGroupTitle:'Vector PDF Options',fillModeLabel:'Filled Regions',fontLabel:'CAD Font',
+    optText:'Convert text to editable CAD TEXT',optTfit:'Fit text width to original',optArc:'Reconstruct true CIRCLE / ARC entities',
+    optDashm:'Merge collinear short dashes into dashed lines',optJoin:'Join connected segments into polylines & deduplicate',optPclip:'Clip geometry to PDF clip boxes & page bounds',
+    scanGroupTitle:'Scan / Image Tracing Options',optStraight:'Orthogonal straighten (snap near H/V lines)',optPhoto:'Photo mode (adaptive threshold for uneven lighting)',
+    dpiLabel:'Scan Trace DPI',minSegLabel:'Min Stroke Length (px)',advTitle:'Advanced Parameters & Layer Mapping',
+    tfLabel:'Text Height Factor',thrLabel:'Binarize Threshold (0=Auto)',tolLabel:'Simplify Tolerance (px)',
+    tfHint:'Text height factor defaults to 0.72× PDF size. Switch preview to "Binarize" to tune threshold visually.',
+    lmapLabel:'Layer Mapping (one per line: SourceLayer=NewName,ACI)',
+    lmapHint:'You can also toggle visibility, rename, and set ACI color (1–255) visually in the Layer Manager.',
+    s4Title:'Export',fmtLabel:'Output Format',verLabel:'DXF Version',outLabel:'Multi-page Output',goBtn:'Convert & Download',
+    pvTitle:'Preview',vSrc:'Original',vMix:'Overlay',vOut:'Result',vBin:'Binarize',zFit:'Fit Width',
+    calBtn:'Measure & Scale',warpBtn:'4-Pt Warp',geoBtn:'Georeference',cropBtn:'Crop Area',originBtn:'Set Origin',rotBtn:'Rotate / Deskew',layerMgrBtn:'Layers',
+    mixAlphaLabel:'Base Opacity',splitToggle:'Split Compare (Before / After)',lmgrTitle:'Layer Manager (toggle visible & exported layers)',
+    lmAll:'Show All',lmNone:'Hide All',lmInv:'Invert',emptyTitle:'Load a PDF or image to preview here',
+    empty1:'Pick a PDF/image, click a built-in sample, or press Ctrl+V to paste a screenshot.',
+    empty2:'Set drawing scale and CAD units (e.g., 1:100, mm or m).',
+    empty3:'Switch to Overlay to verify alignment and filter layers in Layer Manager.',
+    empty4:'Click Convert & Download for DXF, SVG, or GeoJSON.',
+    kZoom:'Zoom',kPan:'Pan',kView:'View Mode',kEsc:'Cancel Tool',kPaste:'Paste Image',
+    helpTitle:'Capabilities & Tools Guide',
+    help1:'Vector PDF: Preserves segments, polylines, true arcs/circles, editable text, and PDF OCG layers (skipping hidden ones). Filter or rename layers in Layer Manager.',
+    help2:'Scans & Images: Traces centerlines onto SCAN layer. Use Binarize preview for threshold tuning, Min Stroke Length for noise removal, and 4-Pt Warp or Rotate/Deskew for photos.',
+    help3:'Scale, Origin & Georeferencing: Calibrate scale with Measure, pick a custom (0,0) origin, or georeference with 2+ control points (e.g., TWD97 meters) and export DXF or GeoJSON.',
+    footPriv:'100% client-side processing — files never leave your browser',footIssue:'Report Issue'
+  }
+};
+function applyLang(){
+  var dict=I18N[curLang]||I18N['zh-Hant'];
+  document.documentElement.lang=curLang;
+  document.querySelectorAll('[data-i18n]').forEach(function(el){
+    var k=el.getAttribute('data-i18n');
+    if(dict[k]) el.textContent=dict[k];
+  });
+  $('langBtn').textContent=curLang==='zh-Hant'?'EN':'繁中';
+  updateThemeBtn();
+  updateDlNote();
+  try{localStorage.setItem('pdf2dxf.lang',curLang);}catch(e){}
+}
+function isDark(){
+  var t=document.documentElement.dataset.theme;
+  if(t==='dark') return true;
+  if(t==='light') return false;
+  return window.matchMedia&&window.matchMedia('(prefers-color-scheme:dark)').matches;
+}
+function updateThemeBtn(){
+  var d=isDark();
+  $('themeBtn').textContent=curLang==='en'?(d?'Light':'Dark'):(d?'淺色主題':'深色主題');
+}
+(function initTheme(){
+  var saved=localStorage.getItem('pdf2dxf.theme');
+  if(saved==='dark'||saved==='light') document.documentElement.dataset.theme=saved;
+  updateThemeBtn();
+})();
+$('themeBtn').onclick=function(){
+  var next=isDark()?'light':'dark';
+  document.documentElement.dataset.theme=next;
+  try{localStorage.setItem('pdf2dxf.theme',next);}catch(e){}
+  updateThemeBtn();
+};
+$('langBtn').onclick=function(){curLang=curLang==='zh-Hant'?'en':'zh-Hant';applyLang();};
+
+/* 行動版分頁 */
+function setMobTab(pv){
+  $('mainGrid').classList.toggle('mob-pv',pv);
+  $('tabSet').classList.toggle('on',!pv);$('tabSet').setAttribute('aria-selected',String(!pv));
+  $('tabPv').classList.toggle('on',pv);$('tabPv').setAttribute('aria-selected',String(pv));
+  if(pv) applyZoom();
+}
+$('tabSet').onclick=function(){setMobTab(false);};
+$('tabPv').onclick=function(){setMobTab(true);};
+
+/* PWA 註冊與安裝按鈕 */
+var deferredInstall=null;
+window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();deferredInstall=e;$('installBtn').hidden=false;});
+$('installBtn').onclick=async function(){if(!deferredInstall)return;deferredInstall.prompt();await deferredInstall.userChoice;deferredInstall=null;$('installBtn').hidden=true;};
+if('serviceWorker' in navigator&&location.protocol!=='file:'){navigator.serviceWorker.register('./sw.js').catch(function(){});}
+
 /* 內建 CMap（無內嵌字型的中文 PDF 需要），第一次用到時才載入 */
 var cmapP=null;
 function CMapBundle(){}
@@ -968,11 +1447,30 @@ CMapBundle.prototype.fetch=function(o){
   });
 };
 
-var files=[],cur=null,viewMode='src',zoom=1,cal=null,renderTask=null,busy=false;
+var files=[],cur=null,viewMode='src',zoom=1,cal=null,warp=null,geo=null,crop=null,originPick=false,rotOpen=false;
+var renderTask=null,busy=false,hiddenLayers={},splitPct=50,spaceDown=false,lastLayerData=null,drawSeq=0;
 
 function allPages(){var a=[];files.forEach(function(f){f.pages.forEach(function(p){a.push(p);});});return a;}
-function opts(){return {mode:$('mode').value,dpi:+$('dpi').value,thr:+$('thr').value||0,tol:+$('tol').value||1,text:$('text').checked,fill:$('fill').checked,photo:$('photo').checked,arc:$('arc').checked,dashm:$('dashm').checked,join:$('join').checked,pclip:$('pclip').checked,straight:$('straight').checked};}
+function opts(){
+  var fm=$('fillMode').value;
+  return {
+    mode:$('mode').value,dpi:+$('dpi').value,thr:+$('thr').value||0,tol:+$('tol').value||1,minSeg:+$('minSeg').value||0,
+    text:$('text').checked,fill:fm!=='none',hatch:fm==='hatch',photo:$('photo').checked,
+    arc:$('arc').checked,dashm:$('dashm').checked,join:$('join').checked,pclip:$('pclip').checked,straight:$('straight').checked
+  };
+}
 function gScale(){var v=+$('scale').value;return v>0?v:1;}
+function pageDeg(p){return ((p.rot||0)+(p.deskew||0));}
+function rotDims(w,h,degCW){
+  var d=((degCW||0)%360+360)%360;
+  if(d<1e-6||Math.abs(d-360)<1e-6) return [w,h];
+  var r=d*Math.PI/180,cs=Math.abs(Math.cos(r)),sn=Math.abs(Math.sin(r));
+  return [w*cs+h*sn,w*sn+h*cs];
+}
+function updatePageDims(p){
+  var dm=rotDims(p.baseW,p.baseH,pageDeg(p));
+  p.w=dm[0];p.h=dm[1];
+}
 function sizeName(w,h){
   var a=Math.round(Math.min(w,h)*PT_MM),b=Math.round(Math.max(w,h)*PT_MM),A=[[841,1189,'A0'],[594,841,'A1'],[420,594,'A2'],[297,420,'A3'],[210,297,'A4']];
   for(var i=0;i<A.length;i++) if(Math.abs(a-A[i][0])<=3&&Math.abs(b-A[i][1])<=3) return A[i][2]+(w>h?' 橫':' 直');
@@ -980,6 +1478,28 @@ function sizeName(w,h){
 }
 function tick(){return new Promise(function(r){setTimeout(r,0);});}
 function setStatus(el,msg,cls){el.textContent=msg||'';el.className='status'+(cls?' '+cls:'');}
+
+/* ---------- 連動／互斥選項與文案同步 ---------- */
+var hosted=!!(window.claude&&typeof window.claude.use==='function');
+var dlP=hosted?window.claude.use('downloads').catch(function(){return null;}):Promise.resolve(null);
+function updateDlNote(){
+  var fmt=$('fmt').value.toUpperCase(),out=$('out').value;
+  if(hosted){$('dlNote').textContent='下載：此檢視環境只支援存出 ZIP，轉出的 '+fmt+' 檔會包在 ZIP 內，解壓後即可開啟。';return;}
+  if(out==='merge') $('dlNote').textContent='下載：所有勾選頁面將合併存成單一 '+fmt+' 檔。';
+  else $('dlNote').textContent='下載：單頁輸出直接存成 '+fmt+' 檔，多頁會自動打包成一個 ZIP。';
+}
+function syncOptionStates(){
+  var m=$('mode').value;
+  var vecOff=m==='scan',scanOff=m==='vector';
+  $('vecOpts').classList.toggle('dim',vecOff);
+  $('vecOpts').querySelectorAll('input,select').forEach(function(el){el.disabled=vecOff;});
+  $('scanOpts').classList.toggle('dim',scanOff);
+  $('scanOpts').querySelectorAll('input,select').forEach(function(el){el.disabled=scanOff;});
+  $('ver').disabled=$('fmt').value!=='dxf';
+  $('tfit').disabled=vecOff||!$('text').checked;
+  $('font').disabled=vecOff||!$('text').checked;
+  updateDlNote();
+}
 
 /* ---------- 載入 ---------- */
 async function addFiles(list){
@@ -992,8 +1512,8 @@ async function addFiles(list){
       if(!(/\.pdf$/i.test(arr[i].name)||arr[i].type==='application/pdf')){
         var img=new Image(),url=URL.createObjectURL(arr[i]);
         await new Promise(function(res,rej){img.onload=res;img.onerror=rej;img.src=url;});
-        var iw=img.naturalWidth*72/200,ih=img.naturalHeight*72/200,fi={name:arr[i].name,doc:null,pages:[]};
-        fi.pages.push({file:fi,n:1,page:null,orig:img,src:img,pxW:img.naturalWidth,pxH:img.naturalHeight,isImg:true,w:iw,h:ih,sel:true,scale:null,vec:{w:iw,h:ih,polys:[],texts:[],images:1},auto:'scan',kind:null,scan:null});
+        var iw=img.naturalWidth*72/200,ih=img.naturalHeight*72/200,fi={name:arr[i].name,doc:null,blobUrl:url,pages:[]};
+        fi.pages.push({file:fi,n:1,page:null,orig:img,src:img,pxW:img.naturalWidth,pxH:img.naturalHeight,isImg:true,baseW:iw,baseH:ih,w:iw,h:ih,rot:0,deskew:0,origin:null,sel:true,scale:null,vec:{w:iw,h:ih,polys:[],texts:[],images:1},auto:'scan',kind:null,scan:null});
         files.push(fi);hasImg=true;continue;
       }
       var buf=await arr[i].arrayBuffer();
@@ -1002,7 +1522,7 @@ async function addFiles(list){
       try{f.oc=await doc.getOptionalContentConfig();}catch(e){}
       for(var n=1;n<=doc.numPages;n++){
         var pg=await doc.getPage(n),vp=pg.getViewport({scale:1});
-        f.pages.push({file:f,n:n,page:pg,w:vp.width,h:vp.height,sel:true,scale:null,vec:null,kind:null,scan:null});
+        f.pages.push({file:f,n:n,page:pg,baseW:vp.width,baseH:vp.height,w:vp.width,h:vp.height,rot:0,deskew:0,origin:null,sel:true,scale:null,vec:null,kind:null,scan:null});
       }
       files.push(f);
     }catch(e){
@@ -1013,12 +1533,18 @@ async function addFiles(list){
   var np=allPages().length;
   setStatus($('loadStatus'),'已載入 '+files.length+' 個檔案，共 '+np+' 頁。'+(hasImg?'圖片請用「量測與校正」設定比例。':''),'ok');
   renderList();
-  if(!cur&&np) show(allPages()[0]);
+  if(!cur&&np) await show(allPages()[0]);
   analyseAll();
 }
-async function analyseAll(){ // 背景判斷各頁類型
+async function analyseAll(){
   var ps=allPages();
-  for(var i=0;i<ps.length;i++){ if(ps[i].vec||busy) continue; try{await vecOf(ps[i]);}catch(e){} updateChip(ps[i]); await tick(); }
+  for(var i=0;i<ps.length;i++){
+    if(ps[i].vec||busy) continue;
+    try{await vecOf(ps[i]);}catch(e){}
+    updateChip(ps[i]);
+    if(ps[i]===cur){updateViewButtons();refreshLayerManager();}
+    await tick();
+  }
 }
 async function vecOf(p){
   if(p.isImg) return p.vec;
@@ -1031,29 +1557,45 @@ async function vecOf(p){
   p.vec=p.vecs[key];
   return p.vec;
 }
-function kindOf(p){if(p.isImg)return 'scan';var m=$('mode').value;return m==='auto'?(p.auto||'vector'):m;}
+function kindOf(p){if(!p)return 'vector';if(p.isImg)return 'scan';var m=$('mode').value;return m==='auto'?(p.auto||'vector'):m;}
+
+async function renderPageCanvas(p,scaleFactor){
+  var deg=pageDeg(p),bw=p.baseW*scaleFactor,bh=p.baseH*scaleFactor;
+  var srcC=document.createElement('canvas');
+  srcC.width=Math.max(1,Math.floor(bw));srcC.height=Math.max(1,Math.floor(bh));
+  var sctx=srcC.getContext('2d',{willReadFrequently:true});sctx.fillStyle='#fff';sctx.fillRect(0,0,srcC.width,srcC.height);
+  if(p.isImg) sctx.drawImage(p.src,0,0,srcC.width,srcC.height);
+  else await p.page.render({canvasContext:sctx,viewport:p.page.getViewport({scale:scaleFactor})}).promise;
+  var d=((deg||0)%360+360)%360;
+  if(d<1e-6||Math.abs(d-360)<1e-6) return srcC;
+  var dm=rotDims(srcC.width,srcC.height,d),outC=document.createElement('canvas');
+  outC.width=Math.max(1,Math.round(dm[0]));outC.height=Math.max(1,Math.round(dm[1]));
+  var octx=outC.getContext('2d',{willReadFrequently:true});octx.fillStyle='#fff';octx.fillRect(0,0,outC.width,outC.height);
+  octx.translate(outC.width/2,outC.height/2);octx.rotate(d*Math.PI/180);octx.drawImage(srcC,-srcC.width/2,-srcC.height/2);
+  srcC.width=srcC.height=0;
+  return outC;
+}
 
 async function scanOf(p,o){
-  var key=o.dpi+'/'+o.thr+'/'+o.tol+'/'+o.photo;
+  var deg=pageDeg(p),key=o.dpi+'/'+o.thr+'/'+o.tol+'/'+o.photo+'/'+o.minSeg+'/'+deg.toFixed(2);
   if(p.scan&&p.scan.key===key) return p.scan.polys;
   var s=(p.isImg?200:o.dpi)/72, lim=Math.sqrt(16e6/(p.w*p.h)); if(s>lim) s=lim;
-  var vp=p.isImg?{width:Math.round(p.w*s),height:Math.round(p.h*s)}:p.page.getViewport({scale:s}),c=document.createElement('canvas');
-  c.width=Math.floor(vp.width);c.height=Math.floor(vp.height);
-  var ctx=c.getContext('2d',{willReadFrequently:true});ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
-  if(p.isImg) ctx.drawImage(p.src,0,0,c.width,c.height); else await p.page.render({canvasContext:ctx,viewport:vp}).promise;
+  var c=await renderPageCanvas(p,s);
+  var ctx=c.getContext('2d',{willReadFrequently:true});
   var d=ctx.getImageData(0,0,c.width,c.height).data,g=new Uint8Array(c.width*c.height);
   for(var i=0,j=0;i<g.length;i++,j+=4) g[i]=(d[j]*77+d[j+1]*150+d[j+2]*29)>>8;
   var cw=c.width,ch=c.height; c.width=c.height=0;
-  var r={polys:(await traceAsync(g,cw,ch,o.photo,{threshold:o.photo?127:o.thr,tol:o.tol})).map(function(a){return {pts:a};})};
-  var polys=r.polys.map(function(q){
-    var pts=q.pts; for(var k=0;k<pts.length;k+=2){pts[k]=pts[k]/s;pts[k+1]=p.h-pts[k+1]/s;}
+  var r=await traceAsync(g,cw,ch,o.photo,{threshold:o.photo?127:o.thr,tol:o.tol,minLen:o.minSeg});
+  var sx=p.w/cw,sy=p.h/ch;
+  var polys=r.polys.map(function(a){
+    var pts=a.slice(); for(var k=0;k<pts.length;k+=2){pts[k]=pts[k]*sx;pts[k+1]=p.h-pts[k+1]*sy;}
     return {pts:pts,closed:false,kind:'SCAN',color:0,w:0};
   });
-  p.scan={key:key,polys:polys};
+  p.scan={key:key,polys:polys,threshold:r.threshold};
   return polys;
 }
 var tracer=null,traceSeq=0,tracePend={};
-function getTracer(){ // 掃描描線放到背景執行緒，畫面不會卡住；不支援時改在前景執行
+function getTracer(){
   if(tracer!==null) return tracer;
   try{
     tracer=new Worker(URL.createObjectURL(new Blob([document.getElementById('coreSrc').textContent],{type:'text/javascript'})));
@@ -1062,24 +1604,29 @@ function getTracer(){ // 掃描描線放到背景執行緒，畫面不會卡住�
   }catch(e){tracer=false;}
   return tracer;
 }
-function traceSync(g,w,h,photo,opt){ if(photo)g=PDF2DXF.adaptive(g,w,h); return PDF2DXF.traceBitmap(g,w,h,opt).polys.map(function(p){return p.pts;}); }
+function traceSync(g,w,h,photo,opt){ if(photo)g=PDF2DXF.adaptive(g,w,h); var r=PDF2DXF.traceBitmap(g,w,h,opt); return {polys:r.polys.map(function(p){return p.pts;}),threshold:r.threshold}; }
 function traceAsync(g,w,h,photo,opt){
   var t=getTracer();
   if(!t) return tick().then(function(){return traceSync(g,w,h,photo,opt);});
   return new Promise(function(res){
     var id=++traceSeq;
-    tracePend[id]=function(m){ res(m.error?traceSync(g,w,h,photo,opt):m.polys); };
+    tracePend[id]=function(m){ res(m.error?traceSync(g,w,h,photo,opt):{polys:m.polys,threshold:m.threshold}); };
     try{t.postMessage({id:id,gray:g,w:w,h:h,photo:photo,opt:opt});}catch(e){delete tracePend[id];res(traceSync(g,w,h,photo,opt));}
   });
 }
 async function dataOf(p,o){
   var v=await vecOf(p),kind=kindOf(p),polys,texts=o.text?v.texts:[];
+  var deg=pageDeg(p);
   if(kind==='scan'){polys=await scanOf(p,o);if(o.straight)polys=PDF2DXF.straighten(polys,1.5,3);}
   else{
     polys=v.polys;
     if(o.dashm){if(!v.merged)v.merged=PDF2DXF.mergeDashes(v.polys);polys=v.merged;}
     if(!o.fill)polys=polys.filter(function(q){return q.kind!=='F';});
-    if(!o.arc)polys=polys.map(function(q){return q.v||q.circle?{pts:q.pts,closed:q.closed,kind:q.kind,color:q.color,w:q.w,dash:q.dash,dp:q.dp,layer:q.layer}:q;});
+    if(!o.arc)polys=polys.map(function(q){return q.v||q.circle?{pts:q.pts,closed:q.closed,kind:q.kind,color:q.color,w:q.w,dash:q.dash,dp:q.dp,layer:q.layer,fid:q.fid}:q;});
+    if(Math.abs(deg)>1e-6){
+      var rd=PDF2DXF.rotateData({w:p.baseW,h:p.baseH,polys:polys,texts:texts,kind:kind},deg);
+      polys=rd.polys;texts=rd.texts;
+    }
   }
   if(p.crop){var cd=PDF2DXF.clipData(polys,texts,p.crop);polys=cd.polys;texts=cd.texts;}
   if(o.join)polys=PDF2DXF.joinPolys(polys);
@@ -1091,18 +1638,32 @@ function updateChip(p){
   if(!p.chip) return; var k=kindOf(p);
   p.chip.textContent=p.vec?(k==='scan'?'掃描':'向量'):'分析中'; p.chip.className='chip'+(p.vec?(k==='scan'?' s':' v'):'');
 }
+function updateViewButtons(){
+  var has=!!cur;
+  ['vSrc','vMix','vOut','vBin','zOut','zFit','zIn','layerMgrBtn','originBtn','rotBtn'].forEach(function(id){$(id).disabled=!has;});
+  var showBin=has&&(kindOf(cur)==='scan'||cur.isImg);
+  $('vBin').hidden=!showBin;
+  if(!showBin&&viewMode==='bin') setView('src');
+  $('mixBar').hidden=!(has&&viewMode==='mix');
+}
 function renderList(){
   var box=$('pages');box.textContent='';
   var ps=allPages(),has=ps.length>0;
   ['selAll','selNone','clear','calBtn','geoBtn','cropBtn'].forEach(function(id){$(id).disabled=!has;});
-  if(!has){box.innerHTML='<div class="pg"><span></span><span class="hint">尚未載入 PDF</span><span></span><span></span></div>';}
+  if(!has){
+    var noTxt=(I18N[curLang]||I18N['zh-Hant']).noFile;
+    box.innerHTML='<div class="pg"><span></span><span class="hint">'+noTxt+'</span><span></span><span></span></div>';
+  }
   files.forEach(function(f,fi){
     var fn=document.createElement('div');fn.className='fname';fn.textContent=f.name;box.appendChild(fn);
     f.pages.forEach(function(p){
       var row=document.createElement('div');row.className='pg'+(p===cur?' cur':'');p.row=row;
       var cb=document.createElement('input');cb.type='checkbox';cb.checked=p.sel;cb.id='pg'+fi+'_'+p.n;cb.setAttribute('aria-label','轉換第 '+p.n+' 頁');
       cb.onchange=function(){p.sel=cb.checked;refreshGo();};
-      var bt=document.createElement('button');bt.innerHTML=p.isImg?'圖片<small>'+p.pxW+'×'+p.pxH+' px'+(p.warped?' 已拉正':'')+(p.geo?' 已定位':'')+(p.crop?' 已框選':'')+'</small>':'第 '+p.n+' 頁<small>'+sizeName(p.w,p.h)+(p.geo?' 已定位':'')+(p.crop?' 已框選':'')+'</small>';bt.onclick=function(){show(p);};
+      var bt=document.createElement('button');
+      var tags=(p.warped?' 拉正':'')+(p.geo?' 定位':'')+(p.crop?' 框選':'')+(p.origin?' 原點':'')+(Math.abs(pageDeg(p))>0.05?' '+Math.round(pageDeg(p))+'°':'');
+      bt.innerHTML=p.isImg?'圖片<small>'+p.pxW+'×'+p.pxH+' px'+tags+'</small>':'第 '+p.n+' 頁<small>'+sizeName(p.w,p.h)+tags+'</small>';
+      bt.onclick=function(){show(p);};
       var chip=document.createElement('span');p.chip=chip;
       var sc=document.createElement('span');sc.className='sc';sc.append('1:');
       var inp=document.createElement('input');inp.type='number';inp.min='0';inp.step='any';inp.id='sc'+fi+'_'+p.n;inp.placeholder=String(gScale());inp.value=p.scale||'';inp.setAttribute('aria-label','第 '+p.n+' 頁比例');
@@ -1110,60 +1671,196 @@ function renderList(){
       row.append(cb,bt,chip,sc);box.appendChild(row);updateChip(p);
     });
   });
+  updateViewButtons();
   refreshGo();
 }
-function refreshGo(){ $('go').disabled=busy||!allPages().some(function(p){return p.sel;}); }
+function refreshGo(){
+  var ps=allPages(),selCnt=ps.filter(function(p){return p.sel;}).length;
+  var dis=busy||selCnt===0;
+  $('go').disabled=dis;$('goQuick').disabled=dis;
+  $('stickyGoBar').hidden=ps.length===0;
+  $('stickyInfo').textContent=(curLang==='en'?'Selected ':'已選 ')+selCnt+' / '+ps.length+(curLang==='en'?' page(s)':' 頁');
+}
+
+/* ---------- 視覺化圖層管理 ---------- */
+async function refreshLayerManager(){
+  if(!cur){$('layerMgrBtn').textContent=(I18N[curLang]||I18N['zh-Hant']).layerMgrBtn;return;}
+  var d;
+  try{d=lastLayerData&&lastLayerData.p===cur?lastLayerData.d:await dataOf(cur,opts());}catch(e){return;}
+  if(cur!==(lastLayerData?lastLayerData.p:cur)) return;
+  var lm=$('layerMode').value,map=parseMap(),counts={},order=[];
+  d.polys.forEach(function(q){
+    var L=PDF2DXF.layerOf(q,lm),k=L.name.toUpperCase();
+    if(!counts[k]){counts[k]={raw:L.name,color:q.color,n:0};order.push(k);}
+    counts[k].n++;
+  });
+  if(d.texts.length){
+    counts['TEXT']={raw:'TEXT',color:0,n:d.texts.length};order.push('TEXT');
+  }
+  var baseLbl=(I18N[curLang]||I18N['zh-Hant']).layerMgrBtn;
+  $('layerMgrBtn').textContent=baseLbl+' ('+order.length+')';
+  if($('layerMgr').hidden) return;
+  var list=$('layerMgrList');list.textContent='';
+  if(!order.length){list.innerHTML='<span class="hint">此頁無偵測到圖層</span>';return;}
+  order.forEach(function(k){
+    var item=counts[k],mp=map[k]||{name:'',aci:0},vis=!hiddenLayers[k];
+    var row=document.createElement('div');row.className='lmgr-row'+(vis?'':' off');
+    var cb=document.createElement('input');cb.type='checkbox';cb.checked=vis;cb.title='顯示並匯出此圖層';
+    cb.onchange=function(){if(cb.checked)delete hiddenLayers[k];else hiddenLayers[k]=true;row.classList.toggle('off',!cb.checked);if(viewMode!=='src')drawOverlay();};
+    var sw=document.createElement('span');sw.className='sw';
+    var swCol=(mp.aci&&DXF_TPL.aci&&DXF_TPL.aci[mp.aci])?DXF_TPL.aci[mp.aci]:item.color;
+    sw.style.background='#'+('000000'+swCol.toString(16)).slice(-6);
+    var nm=document.createElement('span');nm.className='lname';nm.title=item.raw;nm.textContent=item.raw;
+    var cnt=document.createElement('span');cnt.className='lcnt';cnt.textContent='×'+item.n;
+    var rInp=document.createElement('input');rInp.type='text';rInp.placeholder='新圖層名';rInp.value=mp.name||'';
+    var aInp=document.createElement('input');aInp.type='number';aInp.min='1';aInp.max='255';aInp.placeholder='色號';aInp.value=mp.aci||'';
+    function onMapEdit(){
+      updateLmapEntry(item.raw,rInp.value.trim(),parseInt(aInp.value,10)||0);
+      var newAci=parseInt(aInp.value,10)||0;
+      var col=(newAci>=1&&newAci<=255&&DXF_TPL.aci&&DXF_TPL.aci[newAci])?DXF_TPL.aci[newAci]:item.color;
+      sw.style.background='#'+('000000'+col.toString(16)).slice(-6);
+    }
+    rInp.onchange=onMapEdit;aInp.onchange=onMapEdit;
+    row.append(cb,sw,nm,cnt,rInp,aInp);list.appendChild(row);
+  });
+}
+function updateLmapEntry(rawName,newName,aciNum){
+  var key=rawName.toUpperCase(),lines=$('lmap').value.split(/\r?\n/).filter(function(l){return l.trim();});
+  var out=[],found=false,val=(newName||'')+(aciNum>=1&&aciNum<=255?','+aciNum:'');
+  lines.forEach(function(line){
+    var idx=line.indexOf('=');
+    if(idx>0&&line.slice(0,idx).trim().toUpperCase()===key){
+      found=true; if(val) out.push(rawName+'='+val);
+    }else out.push(line);
+  });
+  if(!found&&val) out.push(rawName+'='+val);
+  $('lmap').value=out.join('\n');
+  saveSettings();
+  if(viewMode==='out'||viewMode==='mix') drawOverlay();
+}
 
 /* ---------- 預覽 ---------- */
 async function show(p){
-  if(cur!==p)endTools();
-  cur=p; allPages().forEach(function(q){if(q.row)q.row.classList.toggle('cur',q===p);});
+  if(cur!==p) endTools();
+  cur=p; lastLayerData=null;
+  allPages().forEach(function(q){if(q.row)q.row.classList.toggle('cur',q===p);});
   $('warpBtn').disabled=!p.isImg;
   $('empty').hidden=true;$('sheet').hidden=false;
-  $('pvTitle').textContent='預覽　'+p.file.name+(p.isImg?'':'　第 '+p.n+' 頁');
-  var s=Math.min(3,2200/Math.max(p.w,p.h)),vp=p.isImg?{width:p.w*s,height:p.h*s}:p.page.getViewport({scale:s}),cv=$('cv'),ov=$('ov');
+  $('pvTitle').textContent=((I18N[curLang]||I18N['zh-Hant']).pvTitle)+'　'+p.file.name+(p.isImg?'':'　P'+p.n);
+  updateViewButtons();
+  var s=Math.min(3,2200/Math.max(p.baseW,p.baseH)),cv=$('cv'),ov=$('ov');
   if(renderTask){try{renderTask.cancel();}catch(e){}}
-  cv.width=ov.width=Math.floor(vp.width);cv.height=ov.height=Math.floor(vp.height);
-  applyZoom();
-  var ctx=cv.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,cv.width,cv.height);
-  if(p.isImg){renderTask=null;ctx.drawImage(p.src,0,0,cv.width,cv.height);drawOverlay();return;}
-  renderTask=p.page.render({canvasContext:ctx,viewport:vp});
-  try{await renderTask.promise;}catch(e){return;}
-  if(cur===p) drawOverlay();
+  var deg=((pageDeg(p)||0)%360+360)%360;
+  if(deg<1e-6||Math.abs(deg-360)<1e-6){
+    var vp=p.isImg?{width:p.baseW*s,height:p.baseH*s}:p.page.getViewport({scale:s});
+    cv.width=ov.width=Math.max(1,Math.floor(vp.width));cv.height=ov.height=Math.max(1,Math.floor(vp.height));
+    applyZoom();
+    var ctx=cv.getContext('2d',{willReadFrequently:true});ctx.fillStyle='#fff';ctx.fillRect(0,0,cv.width,cv.height);
+    if(p.isImg){renderTask=null;ctx.drawImage(p.src,0,0,cv.width,cv.height);drawOverlay();return;}
+    renderTask=p.page.render({canvasContext:ctx,viewport:vp});
+    try{await renderTask.promise;}catch(e){return;}
+    if(cur===p) drawOverlay();
+  }else{
+    renderTask=null;
+    var rotC=await renderPageCanvas(p,s);
+    if(cur!==p){rotC.width=rotC.height=0;return;}
+    cv.width=ov.width=rotC.width;cv.height=ov.height=rotC.height;
+    applyZoom();
+    var ctx2=cv.getContext('2d',{willReadFrequently:true});ctx2.drawImage(rotC,0,0);
+    rotC.width=rotC.height=0;
+    drawOverlay();
+  }
 }
 function applyZoom(){
   var v=$('view'),sh=$('sheet'); sh.style.width=Math.max(120,(v.clientWidth-24)*zoom)+'px';
 }
+function applySplitClip(){
+  var cv=$('cv'),ov=$('ov'),on=viewMode==='mix'&&$('splitToggle').checked;
+  $('splitLine').hidden=!on;
+  if(on){
+    $('splitLine').style.left=splitPct+'%';
+    cv.style.opacity=1;
+    cv.style.clipPath='inset(0 '+(100-splitPct)+'% 0 0)';
+    ov.style.clipPath='inset(0 0 0 '+splitPct+'%)';
+  }else{
+    cv.style.clipPath='';ov.style.clipPath='';
+    cv.style.opacity=viewMode==='src'?1:viewMode==='mix'?(+$('mixAlpha').value/100):0;
+  }
+}
 async function drawOverlay(){
   var p=cur;if(!p)return;
+  var seq=++drawSeq;
   var cv=$('cv'),ov=$('ov'),ctx=ov.getContext('2d');
-  cv.style.opacity=viewMode==='src'?1:viewMode==='mix'?0.3:0;
+  applySplitClip();
   ctx.clearRect(0,0,ov.width,ov.height);
   var k=ov.width/p.w;
-  if(viewMode!=='src'){
+
+  if(viewMode==='bin'){
+    cv.style.opacity=0;
+    var sctx=cv.getContext('2d',{willReadFrequently:true});
+    var imgD=sctx.getImageData(0,0,cv.width,cv.height),px=imgD.data,g=new Uint8Array(cv.width*cv.height);
+    for(var bi=0,bj=0;bi<g.length;bi++,bj+=4) g[bi]=(px[bj]*77+px[bj+1]*150+px[bj+2]*29)>>8;
+    var o=opts(),br=PDF2DXF.binarize(g,cv.width,cv.height,o.photo,o.thr);
+    var outImg=ctx.createImageData(cv.width,cv.height),od=outImg.data;
+    for(bi=0,bj=0;bi<g.length;bi++,bj+=4){var v=br.bin[bi];od[bj]=od[bj+1]=od[bj+2]=v;od[bj+3]=255;}
+    ctx.putImageData(outImg,0,0);
+    setStatus($('pvStatus'),o.photo?'二值化預覽（照片模式：區域自適應門檻）':'二值化預覽：黑白門檻 = '+br.threshold+(o.thr>0?'（手動）':'（自動 Otsu）')+'。可調整「進階 → 掃描黑白門檻」即時核對。');
+  } else if(viewMode!=='src'){
     setStatus($('pvStatus'),'產生預覽中…');await tick();
-    var d;try{d=await dataOf(p,opts());}catch(e){setStatus($('pvStatus'),'這一頁無法轉換：'+(e&&e.message||e),'bad');return;}
-    if(cur!==p)return;
-    ctx.clearRect(0,0,ov.width,ov.height);ctx.lineWidth=viewMode==='mix'?1.6:1.2;ctx.lineJoin='round';
-    var by={};
-    d.polys.forEach(function(q){var c=(viewMode==='mix'?'#d6006c':('#'+('000000'+q.color.toString(16)).slice(-6)))+(q.dash?'D':'');(by[c]=by[c]||[]).push(q);});
+    if(cur!==p||seq!==drawSeq)return;
+    var o2=opts(),d;
+    try{d=await dataOf(p,o2);}catch(e){if(cur===p&&seq===drawSeq)setStatus($('pvStatus'),'這一頁無法轉換：'+(e&&e.message||e),'bad');return;}
+    if(cur!==p||seq!==drawSeq)return;
+    lastLayerData={p:p,d:d};
+    refreshLayerManager();
+    var lm=$('layerMode').value,lmap=parseMap(),splitOn=viewMode==='mix'&&$('splitToggle').checked;
+    ctx.clearRect(0,0,ov.width,ov.height);
+    if(splitOn){ctx.fillStyle='#ffffff';ctx.fillRect(0,0,ov.width,ov.height);}
+    ctx.lineWidth=viewMode==='mix'&&!splitOn?1.6:1.2;ctx.lineJoin='round';
+    var by={},shownPoly=0,hiddenPoly=0;
+    d.polys.forEach(function(q){
+      var L=PDF2DXF.layerOf(q,lm),rk=L.name.toUpperCase();
+      if(hiddenLayers[rk]){hiddenPoly++;return;}
+      shownPoly++;
+      var mp=lmap[rk],colVal=(mp&&mp.aci&&DXF_TPL.aci&&DXF_TPL.aci[mp.aci])?DXF_TPL.aci[mp.aci]:q.color;
+      var c=(viewMode==='mix'&&!splitOn?'#d6006c':('#'+('000000'+colVal.toString(16)).slice(-6)))+(q.dash?'D':'')+(o2.hatch&&q.kind==='F'&&q.closed?'H':'');
+      (by[c]=by[c]||[]).push(q);
+    });
     Object.keys(by).forEach(function(c){
-      var dsh=c.length>7,col=dsh?c.slice(0,7):c;ctx.setLineDash(dsh?[7,4]:[]);
-      ctx.strokeStyle=col==='#ffffff'?'#bbbbbb':col;ctx.beginPath();
+      var isH=c.slice(-1)==='H',c2=isH?c.slice(0,-1):c,dsh=c2.length>7,col=dsh?c2.slice(0,7):c2;
+      ctx.setLineDash(dsh?[7,4]:[]);
+      var strokeCol=col==='#ffffff'?'#bbbbbb':col;
+      ctx.strokeStyle=strokeCol;ctx.fillStyle=strokeCol;ctx.beginPath();
       by[c].forEach(function(q){var a=q.pts;ctx.moveTo(a[0]*k,(p.h-a[1])*k);for(var i=2;i<a.length;i+=2)ctx.lineTo(a[i]*k,(p.h-a[i+1])*k);if(q.closed)ctx.closePath();});
-      ctx.stroke();
+      if(isH){ctx.globalAlpha=0.35;ctx.fill();ctx.globalAlpha=1;}
+      else ctx.stroke();
     });
     ctx.setLineDash([]);
-    ctx.fillStyle=viewMode==='mix'?'#d6006c':'#000';
-    d.texts.forEach(function(t){
-      ctx.save();ctx.translate(t.x*k,(p.h-t.y)*k);ctx.rotate(-t.rot*Math.PI/180);
-      ctx.font=(t.h*k)+'px "Noto Sans TC",sans-serif';ctx.fillText(t.str,0,0);ctx.restore();
-    });
-    var segs=0,nc=0,na=0,nd=0,lay={};d.polys.forEach(function(q){segs+=q.pts.length/2-1;if(q.circle)nc++;else if(q.b)na++;if(q.dash)nd++;if(q.layer)lay[q.layer]=1;});
-    var nl=Object.keys(lay).length;
-    setStatus($('pvStatus'),(d.kind==='scan'?'掃描描線':'向量')+'：'+d.polys.length.toLocaleString()+' 個線條物件（'+segs.toLocaleString()+' 段）、'+d.texts.length.toLocaleString()+' 個文字。'+(nc||na?'圓 '+nc+'、含圓弧的線 '+na+'。':'')+(nd?'虛線 '+nd+'。':'')+(d.kind!=='scan'?(nl?'原圖層 '+nl+' 個。':'這一頁沒有保留原圖層，改依顏色分層。'):'')+(viewMode==='mix'?'桃紅色為轉換結果，應與原圖線條重合。':''));
+    if(!hiddenLayers['TEXT']){
+      ctx.fillStyle=viewMode==='mix'&&!splitOn?'#d6006c':'#000';
+      d.texts.forEach(function(t){
+        ctx.save();ctx.translate(t.x*k,(p.h-t.y)*k);ctx.rotate(-t.rot*Math.PI/180);
+        ctx.font=(t.h*k)+'px "Noto Sans TC",sans-serif';ctx.fillText(t.str,0,0);ctx.restore();
+      });
+    }
+    var segs=0,nc=0,na=0,nd=0,lay={};
+    d.polys.forEach(function(q){var rk=PDF2DXF.layerOf(q,lm).name.toUpperCase();if(hiddenLayers[rk])return;segs+=q.pts.length/2-1;if(q.circle)nc++;else if(q.b)na++;if(q.dash)nd++;if(q.layer)lay[q.layer]=1;});
+    var nl=Object.keys(lay).length,txtCnt=hiddenLayers['TEXT']?0:d.texts.length;
+    setStatus($('pvStatus'),(d.kind==='scan'?'掃描描線':'向量')+'：'+shownPoly.toLocaleString()+' 個線條物件（'+segs.toLocaleString()+' 段）、'+txtCnt.toLocaleString()+' 個文字。'+(hiddenPoly?'已隱藏 '+hiddenPoly.toLocaleString()+' 個物件。':'')+(nc||na?'圓 '+nc+'、含圓弧的線 '+na+'。':'')+(nd?'虛線 '+nd+'。':'')+(d.kind!=='scan'?(nl?'原圖層 '+nl+' 個。':'依顏色/線寬分層。'):'')+(viewMode==='mix'&&!splitOn?'桃紅色為轉換結果。':''));
     updateChip(p);
-  } else setStatus($('pvStatus'),'');
+  } else {
+    setStatus($('pvStatus'),'');
+    if(!$('layerMgr').hidden) refreshLayerManager();
+  }
+
+  /* 繪製輔助標記：原點、座標點、框選、四角拉正、量測 */
+  if(p.origin&&!p.geo){
+    var ox=p.origin[0]*k,oy=(p.h-p.origin[1])*k;
+    ctx.setLineDash([]);ctx.strokeStyle='#0a6a8f';ctx.fillStyle='#0a6a8f';ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(ox-16,oy);ctx.lineTo(ox+24,oy);ctx.moveTo(ox,oy+16);ctx.lineTo(ox,oy-24);ctx.stroke();
+    ctx.beginPath();ctx.arc(ox,oy,4,0,6.3);ctx.stroke();
+    ctx.font='bold 14px "IBM Plex Mono",monospace';ctx.fillText('(0,0)',ox+8,oy-8);
+  }
   var gp=geo?geo.pts.map(function(q){return q.p;}):(p.geo?p.geo.src:[]);
   if(gp.length){
     ctx.setLineDash([]);ctx.strokeStyle='#0a8f3c';ctx.fillStyle='#0a8f3c';ctx.lineWidth=2;ctx.font='bold 22px sans-serif';
@@ -1177,25 +1874,34 @@ async function drawOverlay(){
     warp.pts.forEach(function(c){ctx.beginPath();ctx.arc(c[0]*k,(p.h-c[1])*k,7,0,6.3);ctx.stroke();ctx.beginPath();ctx.arc(c[0]*k,(p.h-c[1])*k,1.5,0,6.3);ctx.fill();});
   }
   if(cal&&cal.pts.length){
-    ctx.setLineDash([]);
-    ctx.strokeStyle='#ff6a00';ctx.fillStyle='#ff6a00';ctx.lineWidth=2;
+    ctx.setLineDash([]);ctx.strokeStyle='#ff6a00';ctx.fillStyle='#ff6a00';ctx.lineWidth=2;
     cal.pts.forEach(function(c){ctx.beginPath();ctx.arc(c[0]*k,(p.h-c[1])*k,7,0,6.3);ctx.stroke();ctx.beginPath();ctx.arc(c[0]*k,(p.h-c[1])*k,1.5,0,6.3);ctx.fill();});
     if(cal.pts.length>=2){ctx.beginPath();cal.pts.forEach(function(c,i){if(i)ctx.lineTo(c[0]*k,(p.h-c[1])*k);else ctx.moveTo(c[0]*k,(p.h-c[1])*k);});ctx.stroke();if(cal.pts.length>2){ctx.setLineDash([6,5]);ctx.beginPath();ctx.moveTo(cal.pts[cal.pts.length-1][0]*k,(p.h-cal.pts[cal.pts.length-1][1])*k);ctx.lineTo(cal.pts[0][0]*k,(p.h-cal.pts[0][1])*k);ctx.stroke();ctx.setLineDash([]);}}
   }
 }
-function setView(m){viewMode=m;$('vSrc').classList.toggle('on',m==='src');$('vMix').classList.toggle('on',m==='mix');$('vOut').classList.toggle('on',m==='out');drawOverlay();}
+function setView(m){
+  if(!cur)return;
+  viewMode=m;
+  [['vSrc','src'],['vMix','mix'],['vOut','out'],['vBin','bin']].forEach(function(x){
+    var on=m===x[1];$(x[0]).classList.toggle('on',on);$(x[0]).setAttribute('aria-pressed',String(on));
+  });
+  $('mixBar').hidden=m!=='mix';
+  drawOverlay();
+}
 
-/* ---------- 兩點校正 ---------- */
-function calStart(){ if(!cur)return; endTools(); cal={pts:[]};$('cal').hidden=false;$('sheet').classList.add('pick');$('calBtn').classList.add('on');calUpdate();drawOverlay(); }
-function calEnd(){ cal=null;$('cal').hidden=true;$('sheet').classList.remove('pick');$('calBtn').classList.remove('on');drawOverlay(); }
+/* ---------- 互動工具管理 ---------- */
+function endTools(){
+  if(cal)calEnd(); if(warp)warpEnd(); if(geo)geoEnd(); if(crop)cropEnd(); if(originPick)originEnd(); if(rotOpen)rotEnd();
+}
+function calStart(){ if(!cur)return; endTools(); cal={pts:[]};$('cal').hidden=false;$('sheet').classList.add('pick');$('calBtn').classList.add('on');$('calBtn').setAttribute('aria-pressed','true');calUpdate();drawOverlay(); }
+function calEnd(){ cal=null;$('cal').hidden=true;$('sheet').classList.remove('pick');$('calBtn').classList.remove('on');$('calBtn').setAttribute('aria-pressed','false');drawOverlay(); }
 function calScale(){
   if(!cal||cal.pts.length!==2) return 0;
   var d=Math.hypot(cal.pts[0][0]-cal.pts[1][0],cal.pts[0][1]-cal.pts[1][1]),real=+$('calDist').value*+$('calUnit').value;
   return d>0&&real>0?real/(d*PT_MM):0;
 }
 function calUpdate(){
-  var n=cal?cal.pts.length:0,s=calScale();
-  var msg;
+  var n=cal?cal.pts.length:0,s=calScale(),msg;
   if(n<2) msg='在圖上點選要量的點（已選 '+n+' 點）。兩點可量距離與校正比例，三點以上量折線總長與面積。會自動貼齊最近的線條端點，放大後再點更準。';
   else{
     var u=+$('calUnit').value,un={1000:'m',10:'cm',1:'mm'}[u],sc=cur.scale||gScale(),f=PT_MM*sc/u;
@@ -1210,18 +1916,18 @@ function calUpdate(){
       msg='依目前比例 1:'+sc+'，'+n+' 點折線總長 '+(+(len*f).toFixed(4))+' '+un+'；頭尾相連圍成面積 '+(+(Math.abs(ar)/2*f*f).toFixed(4))+' '+un+'²。';
     }
   }
-  $('calMsg').textContent=msg;
-  $('calPage').disabled=$('calAll').disabled=!s;
+  $('calMsg').textContent=msg;$('calPage').disabled=$('calAll').disabled=!s;
 }
 function snapPt(x,y,r){
   var lim=10*cur.w/r.width,best=lim*lim,bx=x,by=y;
-  var src=kindOf(cur)==='vector'?(cur.vec&&cur.vec.polys):(cur.scan&&cur.scan.polys);
+  var src=(lastLayerData&&lastLayerData.p===cur&&lastLayerData.d.polys)||(kindOf(cur)==='vector'?(cur.vec&&cur.vec.polys):(cur.scan&&cur.scan.polys));
   if(src) src.forEach(function(q){var a=q.pts;for(var i=0;i<a.length;i+=2){var d=(a[i]-x)*(a[i]-x)+(a[i+1]-y)*(a[i+1]-y);if(d<best){best=d;bx=a[i];by=a[i+1];}}});
   return [bx,by];
 }
 $('ov').addEventListener('click',function(ev){
-  if(!cur||suppressClick)return;
+  if(!cur||suppressClick||spaceDown)return;
   var r=$('ov').getBoundingClientRect(),x=(ev.clientX-r.left)/r.width*cur.w,y=cur.h-(ev.clientY-r.top)/r.height*cur.h;
+  if(originPick){cur.origin=snapPt(x,y,r);$('originMsg').textContent='已設定本頁原點為點擊位置 (0, 0)（圖上顯示藍色座標軸）。';renderList();drawOverlay();return;}
   if(warp){if(warp.pts.length>=4)warp.pts=[];warp.pts.push([x,y]);warpUpdate();drawOverlay();return;}
   if(crop){if(crop.pts.length>=2)crop.pts=[];crop.pts.push([x,y]);cropUpdate();drawOverlay();return;}
   if(geo){geo.pts.push({p:snapPt(x,y,r),E:'',N:''});geoRows();geoUpdate();drawOverlay();return;}
@@ -1236,10 +1942,39 @@ function calApply(all){
   calEnd();
 }
 
-/* ---------- 四角拉正（圖片透視校正） ---------- */
-var warp=null;
-function warpStart(){ if(!cur||!cur.isImg)return; endTools(); warp={pts:[]};$('warp').hidden=false;$('sheet').classList.add('pick');$('warpBtn').classList.add('on');$('warpReset').hidden=!cur.warped;warpUpdate();drawOverlay(); }
-function warpEnd(){ warp=null;$('warp').hidden=true;$('sheet').classList.remove('pick');$('warpBtn').classList.remove('on');drawOverlay(); }
+/* 原點設定工具 */
+function originStart(){ if(!cur)return; endTools(); originPick=true;$('originPanel').hidden=false;$('originMsg').textContent='在圖上點選任一點設為 CAD 原點 (0, 0)（自動貼齊端點），或選快速預設。';$('sheet').classList.add('pick');$('originBtn').classList.add('on');$('originBtn').setAttribute('aria-pressed','true');drawOverlay(); }
+function originEnd(){ originPick=false;$('originPanel').hidden=true;$('sheet').classList.remove('pick');$('originBtn').classList.remove('on');$('originBtn').setAttribute('aria-pressed','false');drawOverlay(); }
+$('originBtn').onclick=function(){originPick?originEnd():originStart();};
+$('originCancel').onclick=originEnd;
+$('originBL').onclick=function(){if(!cur)return;cur.origin=null;$('originMsg').textContent='已重設為左下角原點 (0, 0)。';renderList();drawOverlay();};
+$('originMid').onclick=function(){if(!cur)return;cur.origin=[cur.w/2,cur.h/2];$('originMsg').textContent='已設定圖面中心為原點 (0, 0)（圖上顯示藍色座標軸）。';renderList();drawOverlay();};
+$('originAll').onclick=function(){if(!cur)return;cur.file.pages.forEach(function(p){p.origin=cur.origin?cur.origin.slice():null;});$('originMsg').textContent='已將目前原點設定套用到同檔所有頁。';renderList();};
+
+/* 旋轉／微調傾角工具 */
+function rotStart(){
+  if(!cur)return; endTools(); rotOpen=true;
+  $('rotPanel').hidden=false;$('rotBtn').classList.add('on');$('rotBtn').setAttribute('aria-pressed','true');
+  $('deskewRange').value=cur.deskew||0;$('deskewNum').value=cur.deskew||0;
+}
+function rotEnd(){ rotOpen=false;$('rotPanel').hidden=true;$('rotBtn').classList.remove('on');$('rotBtn').setAttribute('aria-pressed','false'); }
+function applyPageRot(){
+  if(!cur)return;
+  updatePageDims(cur);cur.scan=null;cur.geo=null;cur.crop=null;cur.origin=null;lastLayerData=null;
+  renderList();show(cur);
+}
+$('rotBtn').onclick=function(){rotOpen?rotEnd():rotStart();};
+$('rotCancel').onclick=rotEnd;
+$('rotCCW').onclick=function(){if(!cur)return;cur.rot=((cur.rot||0)+270)%360;applyPageRot();};
+$('rotCW').onclick=function(){if(!cur)return;cur.rot=((cur.rot||0)+90)%360;applyPageRot();};
+$('rotReset').onclick=function(){if(!cur)return;cur.rot=0;cur.deskew=0;$('deskewRange').value=0;$('deskewNum').value=0;applyPageRot();};
+$('deskewRange').oninput=function(){$('deskewNum').value=this.value;};
+$('deskewRange').onchange=function(){if(!cur)return;cur.deskew=+this.value||0;applyPageRot();};
+$('deskewNum').onchange=function(){if(!cur)return;var v=Math.max(-15,Math.min(15,+this.value||0));this.value=v;$('deskewRange').value=v;cur.deskew=v;applyPageRot();};
+
+/* ---------- 四角拉正 ---------- */
+function warpStart(){ if(!cur||!cur.isImg)return; endTools(); warp={pts:[]};$('warp').hidden=false;$('sheet').classList.add('pick');$('warpBtn').classList.add('on');$('warpBtn').setAttribute('aria-pressed','true');$('warpReset').hidden=!cur.warped;warpUpdate();drawOverlay(); }
+function warpEnd(){ warp=null;$('warp').hidden=true;$('sheet').classList.remove('pick');$('warpBtn').classList.remove('on');$('warpBtn').setAttribute('aria-pressed','false');drawOverlay(); }
 function warpUpdate(){ var n=warp?warp.pts.length:0;$('warpMsg').textContent=n<4?'點選圖框（或任一已知矩形）的四個角，順序不拘（已選 '+n+'/4）。放大後再點更準。':'已選四個角。知道圖框實際寬高就填入，會一併設定比例；不填則拉正後再用「量測與校正」。';$('warpApply').disabled=n<4; }
 function solve8(A,b){
   var n=8,i,j,k;for(i=0;i<n;i++)A[i].push(b[i]);
@@ -1253,7 +1988,7 @@ async function warpApply(){
   var p=cur;if(!p||!p.isImg||!warp||warp.pts.length<4)return;
   var P=warp.pts.map(function(c){return [c[0]/p.w*p.pxW,(p.h-c[1])/p.h*p.pxH];});
   var cx=0,cy=0;P.forEach(function(q){cx+=q[0]/4;cy+=q[1]/4;});
-  P.sort(function(a,b){return Math.atan2(a[1]-cy,a[0]-cx)-Math.atan2(b[1]-cy,b[0]-cx);}); // 左上、右上、右下、左下
+  P.sort(function(a,b){return Math.atan2(a[1]-cy,a[0]-cx)-Math.atan2(b[1]-cy,b[0]-cx);});
   function D(a,b){return Math.hypot(a[0]-b[0],a[1]-b[1]);}
   var wT=D(P[0],P[1]),wB=D(P[3],P[2]),hL=D(P[0],P[3]),hR=D(P[1],P[2]);
   var rw=+$('warpW').value,rh=+$('warpH').value,u=+$('warpUnit').value;
@@ -1279,7 +2014,7 @@ async function warpApply(){
     od[o+2]=S[q+2]*w00+S[q+6]*w10+S[r2+2]*w01+S[r2+6]*w11;
   }}
   octx.putImageData(O,0,0);sc0.width=sc0.height=0;
-  p.src=oc;p.pxW=ow;p.pxH=oh;p.w=ow*72/200;p.h=oh*72/200;p.vec={w:p.w,h:p.h,polys:[],texts:[],images:1};p.scan=null;p.warped=true;p.geo=null;p.crop=null;
+  p.src=oc;p.pxW=ow;p.pxH=oh;p.baseW=p.w=ow*72/200;p.baseH=p.h=oh*72/200;p.rot=0;p.deskew=0;p.vec={w:p.w,h:p.h,polys:[],texts:[],images:1};p.scan=null;p.warped=true;p.geo=null;p.crop=null;p.origin=null;
   var note='已拉正。';
   if(rw>0){var N=+(rw*u/(W*72/200*PT_MM)).toPrecision(8);p.scale=N;note+='依圖框寬 '+rw+' 設定比例 1:'+N+'。';}
   else note+='請再用「量測與校正」設定比例。';
@@ -1287,15 +2022,13 @@ async function warpApply(){
 }
 function warpReset(){
   var p=cur;if(!p||!p.warped)return;
-  p.src=p.orig;p.pxW=p.orig.naturalWidth;p.pxH=p.orig.naturalHeight;p.w=p.pxW*72/200;p.h=p.pxH*72/200;p.vec={w:p.w,h:p.h,polys:[],texts:[],images:1};p.scan=null;p.warped=false;p.scale=null;p.geo=null;p.crop=null;
+  p.src=p.orig;p.pxW=p.orig.naturalWidth;p.pxH=p.orig.naturalHeight;p.baseW=p.w=p.pxW*72/200;p.baseH=p.h=p.pxH*72/200;p.rot=0;p.deskew=0;p.vec={w:p.w,h:p.h,polys:[],texts:[],images:1};p.scan=null;p.warped=false;p.scale=null;p.geo=null;p.crop=null;p.origin=null;
   warpEnd();renderList();show(p);
 }
 
 /* ---------- 座標定位與框選範圍 ---------- */
-var geo=null,crop=null;
-function endTools(){ if(cal)calEnd(); if(warp)warpEnd(); if(geo)geoEnd(); if(crop)cropEnd(); }
-function geoStart(){ if(!cur)return; endTools(); geo={pts:cur.geo?cur.geo.src.map(function(q,i){return {p:q,E:String(cur.geo.dst[i][0]),N:String(cur.geo.dst[i][1])};}):[]};$('geo').hidden=false;$('sheet').classList.add('pick');$('geoBtn').classList.add('on');$('geoClear').hidden=!cur.geo;geoRows();geoUpdate();drawOverlay(); }
-function geoEnd(){ geo=null;$('geo').hidden=true;$('sheet').classList.remove('pick');$('geoBtn').classList.remove('on');drawOverlay(); }
+function geoStart(){ if(!cur)return; endTools(); geo={pts:cur.geo?cur.geo.src.map(function(q,i){return {p:q,E:String(cur.geo.dst[i][0]),N:String(cur.geo.dst[i][1])};}):[]};$('geo').hidden=false;$('sheet').classList.add('pick');$('geoBtn').classList.add('on');$('geoBtn').setAttribute('aria-pressed','true');$('geoClear').hidden=!cur.geo;geoRows();geoUpdate();drawOverlay(); }
+function geoEnd(){ geo=null;$('geo').hidden=true;$('sheet').classList.remove('pick');$('geoBtn').classList.remove('on');$('geoBtn').setAttribute('aria-pressed','false');drawOverlay(); }
 function geoRows(){
   var box=$('geoRows');box.textContent='';
   geo.pts.forEach(function(q,i){
@@ -1306,7 +2039,7 @@ function geoRows(){
       inp.oninput=function(){q[f[0]]=inp.value;geoUpdate();};lb.appendChild(inp);box.appendChild(lb);
     });
     var sp=document.createElement('span');sp.id='geoR'+(i+1);box.appendChild(sp);
-    var del=document.createElement('button');del.textContent='刪除';del.setAttribute('aria-label','刪除第 '+(i+1)+' 點');del.onclick=function(){geo.pts.splice(i,1);geoRows();geoUpdate();drawOverlay();};box.appendChild(del);
+    var del=document.createElement('button');del.className='sm';del.textContent='刪除';del.setAttribute('aria-label','刪除第 '+(i+1)+' 點');del.onclick=function(){geo.pts.splice(i,1);geoRows();geoUpdate();drawOverlay();};box.appendChild(del);
     var br=document.createElement('div');br.style.flex='1 1 100%';box.appendChild(br);
   });
 }
@@ -1328,16 +2061,12 @@ function geoApply(all){
   ps.forEach(function(p){p.geo={src:g.src.slice(),dst:g.dst.slice()};});
   geoEnd();renderList();setStatus($('pvStatus'),'已設定'+(all?'同檔所有頁':'本頁')+'座標定位。'+m,'ok');
 }
-function cropStart(){ if(!cur)return; endTools(); crop={pts:[]};$('crop').hidden=false;$('sheet').classList.add('pick');$('cropBtn').classList.add('on');$('cropClear').hidden=!cur.crop;cropUpdate();drawOverlay(); }
-function cropEnd(){ crop=null;$('crop').hidden=true;$('sheet').classList.remove('pick');$('cropBtn').classList.remove('on');drawOverlay(); }
+function cropStart(){ if(!cur)return; endTools(); crop={pts:[]};$('crop').hidden=false;$('sheet').classList.add('pick');$('cropBtn').classList.add('on');$('cropBtn').setAttribute('aria-pressed','true');$('cropClear').hidden=!cur.crop;cropUpdate();drawOverlay(); }
+function cropEnd(){ crop=null;$('crop').hidden=true;$('sheet').classList.remove('pick');$('cropBtn').classList.remove('on');$('cropBtn').setAttribute('aria-pressed','false');drawOverlay(); }
 function cropUpdate(){ var n=crop?crop.pts.length:0;$('cropMsg').textContent=n<2?'在圖上點選要保留範圍的兩個對角（已選 '+n+'/2）。':'已選範圍。按「只轉框內」後，預覽與下載都只保留框內內容。';$('cropApply').disabled=$('cropAll').disabled=n<2; }
 function cropApply(all){ if(!crop||crop.pts.length<2)return; var c=[crop.pts[0][0],crop.pts[0][1],crop.pts[1][0],crop.pts[1][1]];(all===true?cur.file.pages:[cur]).forEach(function(p){p.crop=c.slice();});cropEnd();renderList();setStatus($('pvStatus'),'已設定'+(all===true?'同檔所有頁':'本頁')+'轉換範圍。','ok');if(viewMode!=='src')drawOverlay(); }
 
-/* ---------- 轉換與下載 ---------- */
-var dlP=(window.claude&&typeof window.claude.use==='function')?window.claude.use('downloads').catch(function(){return null;}):Promise.resolve(null);
-var hosted=!!(window.claude&&typeof window.claude.use==='function');
-$('dlNote').textContent=hosted?'下載：此頁面只能存出 ZIP，DXF 檔會包在 ZIP 內，解壓縮後即可用 CAD 開啟。':'下載：單一 DXF 直接存檔，多個 DXF 會包成一個 ZIP。';
-
+/* ---------- 轉換與下載 (DXF / SVG / GeoJSON) ---------- */
 async function saveBlob(name,blob){
   var dl=await dlP;
   if(dl){ await dl.save({filename:name,data:blob}); return; }
@@ -1346,10 +2075,17 @@ async function saveBlob(name,blob){
 }
 function base(n){return n.replace(/\.(pdf|png|jpe?g|bmp|webp)$/i,'');}
 
+function buildOutput(sheets,dopt,fmt){
+  if(fmt==='svg') return PDF2DXF.buildSvg(sheets,dopt,DXF_TPL);
+  if(fmt==='geojson') return PDF2DXF.buildGeoJson(sheets,dopt,DXF_TPL);
+  return PDF2DXF.buildDxf(sheets,dopt,DXF_TPL);
+}
 async function convert(){
   var ps=allPages().filter(function(p){return p.sel;});if(!ps.length)return;
   busy=true;refreshGo();$('prog').hidden=false;$('prog').value=0;$('sum').hidden=$('layers').hidden=true;
-  var o=opts(),dopt={unit:$('unit').value,layerMode:$('layerMode').value,font:$('font').value,textFactor:+$('tf').value||0.72,ver:$('ver').value,hatch:$('hatch').checked,textFit:$('tfit').checked,layerMap:parseMap()};
+  var o=opts(),fmt=$('fmt').value,ext={dxf:'.dxf',svg:'.svg',geojson:'.geojson'}[fmt]||'.dxf';
+  var mime={dxf:'application/dxf',svg:'image/svg+xml',geojson:'application/geo+json'}[fmt]||'application/octet-stream';
+  var dopt={unit:$('unit').value,layerMode:$('layerMode').value,font:$('font').value,textFactor:+$('tf').value||0.72,ver:$('ver').value,hatch:o.hatch,textFit:$('tfit').checked,layerMap:parseMap(),hiddenLayers:hiddenLayers};
   var enc=new TextEncoder(),outFiles=[],sheets=[],nPoly=0,nText=0,layerSet={},failed=[];
   try{
     for(var i=0;i<ps.length;i++){
@@ -1357,32 +2093,32 @@ async function convert(){
       setStatus($('status'),'轉換 '+p.file.name+' 第 '+p.n+' 頁（'+(i+1)+'/'+ps.length+'）…');await tick();
       var d;try{d=await dataOf(p,o);}catch(e){failed.push(p.file.name+' 第 '+p.n+' 頁');continue;}
       updateChip(p);
-      nPoly+=d.polys.length;nText+=d.texts.length;
-      var sh={data:d,scale:p.scale||gScale(),geo:p.geo||null};
+      d.polys.forEach(function(q){var k=PDF2DXF.layerOf(q,dopt.layerMode).name;if(!hiddenLayers[k.toUpperCase()]){nPoly++;if(!layerSet[k])layerSet[k]=q;}});
+      if(!hiddenLayers['TEXT']) nText+=d.texts.length;
+      var sh={data:d,scale:p.scale||gScale(),geo:p.geo||null,origin:p.origin||null};
       if($('out').value==='merge') sheets.push(sh);
-      else outFiles.push({name:base(p.file.name)+(p.file.pages.length>1?'_P'+('00'+p.n).slice(-3):'')+'.dxf',data:enc.encode(PDF2DXF.buildDxf([sh],dopt,DXF_TPL))});
-      d.polys.forEach(function(q){var k=PDF2DXF.layerOf(q,dopt.layerMode).name;if(!layerSet[k])layerSet[k]=q;});
+      else outFiles.push({name:base(p.file.name)+(p.file.pages.length>1?'_P'+('00'+p.n).slice(-3):'')+ext,data:enc.encode(buildOutput([sh],dopt,fmt))});
       $('prog').value=(i+1)/ps.length;
     }
-    if(sheets.length) outFiles.push({name:base(ps[0].file.name)+(files.length>1||ps.length>1?'_合併':'')+'.dxf',data:enc.encode(PDF2DXF.buildDxf(sheets,dopt,DXF_TPL))});
+    if(sheets.length) outFiles.push({name:base(ps[0].file.name)+(files.length>1||ps.length>1?'_合併':'')+ext,data:enc.encode(buildOutput(sheets,dopt,fmt))});
     if(!outFiles.length) throw new Error('沒有任何頁面轉換成功。');
-    var seen={};outFiles.forEach(function(f){var n=f.name,c=1;while(seen[n]){n=f.name.replace(/\.dxf$/,'_'+(++c)+'.dxf');}seen[n]=1;f.name=n;});
-    summary(nPoly,nText,layerSet,dopt,outFiles);
+    var seen={};outFiles.forEach(function(f){var n=f.name,c=1;while(seen[n]){n=f.name.replace(ext,'_'+(++c)+ext);}seen[n]=1;f.name=n;});
+    summary(nPoly,nText,layerSet,dopt,outFiles,fmt.toUpperCase());
     var name,blob;
-    if(outFiles.length===1&&!hosted){name=outFiles[0].name;blob=new Blob([outFiles[0].data],{type:'application/dxf'});}
-    else{name=base(outFiles[0].name).replace(/\.dxf$/,'').replace(/_P\d+$/,'')+'_DXF.zip';blob=PDF2DXF.zip(outFiles);}
+    if(outFiles.length===1&&!hosted){name=outFiles[0].name;blob=new Blob([outFiles[0].data],{type:mime});}
+    else{name=base(outFiles[0].name).replace(ext,'').replace(/_P\d+$/,'')+'_'+fmt.toUpperCase()+'.zip';blob=PDF2DXF.zip(outFiles);}
     setStatus($('status'),'準備下載 '+name+' …');
     await saveBlob(name,blob);
-    setStatus($('status'),'完成：'+name+'（'+outFiles.length+' 個 DXF）。'+(failed.length?'未轉換：'+failed.join('、')+'。':''),failed.length?'bad':'ok');
+    setStatus($('status'),'完成：'+name+'（'+outFiles.length+' 個 '+fmt.toUpperCase()+'）。'+(failed.length?'未轉換：'+failed.join('、')+'。':''),failed.length?'bad':'ok');
   }catch(e){
-    var c=e&&e.code,msg=c==='declined'?'已取消下載。再按一次「轉換並下載」可重新存檔。':c==='rate_limited'?'下載確認視窗已開啟或太頻繁，稍等幾秒再按一次。':c?'這個檢視畫面無法存檔（'+c+'）。請在 claude.ai 開啟此頁面後再試。':('轉換失敗：'+(e&&e.message||e));
+    var c=e&&e.code,msg=c==='declined'?'已取消下載。再按一次「轉換並下載」可重新存檔。':c==='rate_limited'?'下載確認視窗已開啟或太頻繁，稍等幾秒再按一次。':c?'這個檢視畫面無法存檔（'+c+'）。':('轉換失敗：'+(e&&e.message||e));
     setStatus($('status'),msg,'bad');
   }
   busy=false;refreshGo();$('prog').hidden=true;
 }
-function summary(nPoly,nText,layerSet,dopt,outFiles){
+function summary(nPoly,nText,layerSet,dopt,outFiles,fmtLabel){
   var sum=$('sum');sum.hidden=false;sum.textContent='';
-  [[outFiles.length,'DXF 檔'],[nPoly,'線條物件'],[nText,'文字']].forEach(function(x){var d=document.createElement('div');var b=document.createElement('b');b.textContent=x[0].toLocaleString();d.append(b,x[1]);sum.appendChild(d);});
+  [[outFiles.length,fmtLabel+' 檔'],[nPoly,'線條物件'],[nText,'文字']].forEach(function(x){var d=document.createElement('div');var b=document.createElement('b');b.textContent=x[0].toLocaleString();d.append(b,x[1]);sum.appendChild(d);});
   var box=$('layers');box.hidden=false;box.textContent='';
   var names={};
   Object.keys(layerSet).forEach(function(k){
@@ -1390,13 +2126,208 @@ function summary(nPoly,nText,layerSet,dopt,outFiles){
     if(names[n])return;names[n]=1;
     var r=document.createElement('div'),sw=document.createElement('span');sw.className='sw';sw.style.background='#'+('000000'+q.color.toString(16)).slice(-6);
     var nm=document.createElement('span');nm.textContent=n;var ds=document.createElement('span');
-    ds.textContent=q.kind==='SCAN'?'掃描描線':L.ent?'原圖層':q.kind==='F'?'填滿外框':(L.w>0?q.w.toFixed(2)+' mm':'')+(q.dash?' 虛線':'');
+    ds.textContent=q.kind==='SCAN'?'掃描描線':L.ent?'原圖層':q.kind==='F'?(dopt.hatch?'實心填充':'填滿外框'):(L.w>0?q.w.toFixed(2)+' mm':'')+(q.dash?' 虛線':'');
     r.append(sw,nm,ds);box.appendChild(r);
   });
   if(nText){var r=document.createElement('div'),sw=document.createElement('span');sw.className='sw';var nm=document.createElement('span');nm.textContent='TEXT';var ds=document.createElement('span');ds.textContent='文字';r.append(sw,nm,ds);box.appendChild(r);}
 }
 
-/* ---------- 事件 ---------- */
+/* ---------- 內建範例產生器（完全離線） ---------- */
+function makeSampleVectorPdf(){
+  var enc=new TextEncoder();
+  // A3 橫式 842 x 595 pt (約 297 x 210 mm，1:100 對應 29.7m x 21m)
+  var stream=[
+    'q',
+    // S-GRID 虛線柱心格線
+    '/OC /OC3 BDC',
+    '0.45 0.45 0.45 RG 0.4 w [8 4] 0 d',
+    '120 95 m 120 505 l S 420 95 m 420 505 l S 720 95 m 720 505 l S',
+    '90 120 m 750 120 l S 90 300 m 750 300 l S 90 480 m 750 480 l S',
+    '[] 0 d',
+    'EMC',
+    // A-WALL 外牆與隔間牆
+    '/OC /OC1 BDC',
+    '0.1 0.1 0.1 RG 1.8 w',
+    '120 120 600 360 re S',
+    '132 132 576 336 re S',
+    '420 132 m 420 225 l S 420 285 m 420 468 l S',
+    '132 300 m 340 300 l S 400 300 m 420 300 l S',
+    'EMC',
+    // S-COL 實心柱（測試填滿外框 vs HATCH）
+    '/OC /OC2 BDC',
+    '0.2 0.35 0.55 rg 0.2 0.35 0.55 RG',
+    '112 112 16 16 re f 412 112 16 16 re f 712 112 16 16 re f',
+    '112 292 16 16 re f 412 292 16 16 re f 712 292 16 16 re f',
+    '112 472 16 16 re f 412 472 16 16 re f 712 472 16 16 re f',
+    'EMC',
+    // A-DOOR 門扇圓弧與圓形會議桌（測試真實 ARC / CIRCLE 還原）
+    '/OC /OC4 BDC',
+    '0.8 0.2 0.1 RG 0.9 w',
+    // 門 1: 鉸鏈 (420,225), 半徑 60 1/4 圓
+    '420 225 m 480 225 l S',
+    '480 225 m 480 258.137 453.137 285 420 285 c S',
+    // 門 2: 鉸鏈 (340,300), 半徑 60 1/4 圓
+    '340 300 m 340 360 l S',
+    '340 360 m 373.137 360 400 333.137 400 300 c S',
+    // 圓形會議桌: 中心 (570,385), r=48 (4 段貝茲圓)
+    '0.05 0.5 0.35 RG 1.0 w',
+    '618 385 m 618 411.51 596.51 433 570 433 c 543.49 433 522 411.51 522 385 c 522 358.49 543.49 337 570 337 c 596.51 337 618 358.49 618 385 c S',
+    'EMC',
+    // A-DIM 標註線與文字
+    '/OC /OC5 BDC',
+    '0.05 0.35 0.65 RG 0.5 w',
+    '120 75 m 720 75 l S 120 68 m 120 82 l S 420 68 m 420 82 l S 720 68 m 720 82 l S',
+    '765 120 m 765 480 l S 758 120 m 772 120 l S 758 300 m 772 300 l S 758 480 m 772 480 l S',
+    '0 0 0 rg',
+    'BT /F1 16 Tf 120 532 Td (FLOOR PLAN SAMPLE - SCALE 1:100) Tj ET',
+    'BT /F1 11 Tf 245 81 Td (10583 mm) Tj ET',
+    'BT /F1 11 Tf 545 81 Td (10583 mm) Tj ET',
+    'BT /F1 12 Tf 230 390 Td (OFFICE A) Tj ET',
+    'BT /F1 12 Tf 230 205 Td (LOBBY) Tj ET',
+    'BT /F1 12 Tf 535 381 Td (MEETING) Tj ET',
+    'BT /F1 12 Tf 545 205 Td (STUDIO) Tj ET',
+    'BT /F1 10 Tf 116 512 Td (X1) Tj ET',
+    'BT /F1 10 Tf 416 512 Td (X2) Tj ET',
+    'BT /F1 10 Tf 716 512 Td (X3) Tj ET',
+    'BT /F1 10 Tf 70 477 Td (Y3) Tj ET',
+    'BT /F1 10 Tf 70 297 Td (Y2) Tj ET',
+    'BT /F1 10 Tf 70 117 Td (Y1) Tj ET',
+    'EMC',
+    'Q'
+  ].join('\n');
+  var sb=enc.encode(stream);
+  var objs=[
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [6 0 R 7 0 R 8 0 R 9 0 R 10 0 R] /D << /Name (Default) /Order [6 0 R 7 0 R 8 0 R 9 0 R 10 0 R] /ON [6 0 R 7 0 R 8 0 R 9 0 R 10 0 R] >> >> >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 4 0 R >> /Properties << /OC1 6 0 R /OC2 7 0 R /OC3 8 0 R /OC4 9 0 R /OC5 10 0 R >> >> /Contents 5 0 R >>\nendobj\n',
+    '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+    '5 0 obj\n<< /Length '+sb.length+' >>\nstream\n'+stream+'\nendstream\nendobj\n',
+    '6 0 obj\n<< /Type /OCG /Name (A-WALL) >>\nendobj\n',
+    '7 0 obj\n<< /Type /OCG /Name (S-COL) >>\nendobj\n',
+    '8 0 obj\n<< /Type /OCG /Name (S-GRID) >>\nendobj\n',
+    '9 0 obj\n<< /Type /OCG /Name (A-DOOR) >>\nendobj\n',
+    '10 0 obj\n<< /Type /OCG /Name (A-DIM) >>\nendobj\n'
+  ];
+  var chunks=['%PDF-1.4\n'],offs=[0],pos=chunks[0].length;
+  objs.forEach(function(o){offs.push(pos);chunks.push(o);pos+=enc.encode(o).length;});
+  var xref='xref\n0 '+(objs.length+1)+'\n0000000000 65535 f \n';
+  for(var i=1;i<=objs.length;i++) xref+=('0000000000'+offs[i]).slice(-10)+' 00000 n \n';
+  xref+='trailer\n<< /Size '+(objs.length+1)+' /Root 1 0 R >>\nstartxref\n'+pos+'\n%%EOF\n';
+  chunks.push(xref);
+  return enc.encode(chunks.join(''));
+}
+
+function makeSampleScanFile(){
+  var c=document.createElement('canvas');c.width=1400;c.height=960;
+  var ctx=c.getContext('2d');
+  // 模擬紙張與角落陰影
+  var grd=ctx.createLinearGradient(0,0,1400,960);
+  grd.addColorStop(0,'#f7f5ef');grd.addColorStop(0.7,'#ece9e0');grd.addColorStop(1,'#c7c3b8');
+  ctx.fillStyle=grd;ctx.fillRect(0,0,1400,960);
+  // 輕微透視感與傾斜建築草圖
+  ctx.save();ctx.translate(700,480);ctx.rotate(-2.2*Math.PI/180);ctx.translate(-700,-480);
+  ctx.strokeStyle='#1d1d1d';ctx.lineWidth=4;
+  ctx.strokeRect(170,130,1060,700);
+  ctx.lineWidth=5;ctx.strokeRect(230,190,940,580);
+  // 隔間
+  ctx.beginPath();ctx.moveTo(640,190);ctx.lineTo(640,470);ctx.moveTo(640,560);ctx.lineTo(640,770);
+  ctx.moveTo(230,490);ctx.lineTo(480,490);ctx.moveTo(560,490);ctx.lineTo(640,490);ctx.stroke();
+  // 門弧
+  ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(640,470);ctx.lineTo(730,470);ctx.arc(640,470,90,0,Math.PI/2);ctx.stroke();
+  // 柱子
+  ctx.lineWidth=4;
+  [[230,190],[640,190],[1170,190],[230,770],[640,770],[1170,770]].forEach(function(pt){ctx.strokeRect(pt[0]-14,pt[1]-14,28,28);});
+  // 雜點模擬掃描灰塵
+  ctx.fillStyle='#333';
+  for(var i=0;i<45;i++){ctx.fillRect((i*211+97)%1320+40,(i*149+61)%880+40,2+(i%2),2+(i%3));}
+  ctx.restore();
+  return new Promise(function(res){c.toBlob(function(blob){res(new File([blob],'範例_掃描翻拍圖.png',{type:'image/png'}));},'image/png');});
+}
+
+$('sampleVec').onclick=async function(){
+  var bytes=makeSampleVectorPdf();
+  await addFiles([new File([bytes],'範例_建築平面圖_1比100.pdf',{type:'application/pdf'})]);
+  setView('mix');
+};
+$('sampleScan').onclick=async function(){
+  var f=await makeSampleScanFile();
+  await addFiles([f]);
+  setView('bin');
+};
+
+/* ---------- 設定記憶、範本 Preset 與 JSON 匯入／匯出 ---------- */
+var SAVE=['scale','unit','mode','layerMode','fillMode','text','arc','dashm','join','pclip','tfit','straight','photo','font','dpi','minSeg','tf','thr','tol','fmt','out','ver','lmap','calUnit','warpUnit'];
+var SKEY='pdf2dxf.settings.v1',PKEY='pdf2dxf.presets.v1';
+var DEFAULTS={scale:'100',unit:'mm',mode:'auto',layerMode:'orig',fillMode:'outline',text:true,arc:true,dashm:true,join:true,pclip:true,tfit:false,straight:false,photo:false,font:'kaiu.ttf',dpi:'200',minSeg:'0',tf:'0.72',thr:'0',tol:'1',fmt:'dxf',out:'separate',ver:'R2010',lmap:'',calUnit:'1000',warpUnit:'1'};
+var BUILTIN_PRESETS=[
+  {id:'_arch',name:'範本：建築平面圖（1:100 mm）',cfg:Object.assign({},DEFAULTS)},
+  {id:'_twd97',name:'範本：測量套繪（TWD97 公尺）',cfg:Object.assign({},DEFAULTS,{scale:'500',unit:'m',font:'msjh.ttc'})},
+  {id:'_photo',name:'範本：手機翻拍／現場草圖',cfg:Object.assign({},DEFAULTS,{mode:'scan',layerMode:'single',straight:true,photo:true,dpi:'200',minSeg:'8',tol:'1.2'})},
+  {id:'_r2000',name:'範本：舊版 CAD 相容（R2000 + SHX）',cfg:Object.assign({},DEFAULTS,{layerMode:'colorwidth',font:'shx',ver:'R2000'})}
+];
+function getSettingsObj(){var o={};SAVE.forEach(function(id){var el=$(id);if(el)o[id]=el.type==='checkbox'?el.checked:el.value;});return o;}
+function applySettingsObj(o){
+  if(!o)return;
+  if(!('fillMode' in o)&&('fill' in o||'hatch' in o)){o.fillMode=o.fill===false?'none':(o.hatch?'hatch':'outline');}
+  SAVE.forEach(function(id){
+    var el=$(id);if(!el||!(id in o))return;
+    if(el.type==='checkbox') el.checked=!!o[id];
+    else if(el.tagName!=='SELECT'||Array.prototype.some.call(el.options,function(x){return x.value===String(o[id]);})) el.value=String(o[id]);
+  });
+  syncOptionStates();
+  allPages().forEach(function(p){if(p.inp)p.inp.placeholder=String(gScale());updateChip(p);});
+  if(cur&&viewMode!=='src') drawOverlay();
+}
+function saveSettings(){try{localStorage.setItem(SKEY,JSON.stringify(getSettingsObj()));}catch(e){}}
+function loadUserPresets(){try{return JSON.parse(localStorage.getItem(PKEY)||'[]')||[];}catch(e){return [];}}
+function saveUserPresets(arr){try{localStorage.setItem(PKEY,JSON.stringify(arr));}catch(e){}}
+function renderPresets(){
+  var sel=$('presetSel'),curVal=sel.value;sel.textContent='';
+  var opt0=document.createElement('option');opt0.value='';opt0.textContent='— 套用設定範本 —';sel.appendChild(opt0);
+  BUILTIN_PRESETS.forEach(function(p){var o=document.createElement('option');o.value=p.id;o.textContent=p.name;sel.appendChild(o);});
+  loadUserPresets().forEach(function(p){var o=document.createElement('option');o.value='u:'+p.name;o.textContent='★ '+p.name;sel.appendChild(o);});
+  if(curVal&&Array.prototype.some.call(sel.options,function(x){return x.value===curVal;})) sel.value=curVal;
+  $('presetDel').hidden=!sel.value.startsWith('u:');
+}
+$('presetSel').onchange=function(){
+  var v=this.value;$('presetDel').hidden=!v.startsWith('u:');
+  if(!v)return;
+  var hit=BUILTIN_PRESETS.find(function(p){return p.id===v;});
+  if(!hit&&v.startsWith('u:')){var nm=v.slice(2);hit=loadUserPresets().find(function(p){return p.name===nm;});}
+  if(hit){applySettingsObj(hit.cfg);saveSettings();}
+};
+$('presetSave').onclick=function(){
+  var nm=prompt('請輸入範本名稱（會連同圖層對應表一起儲存）：');
+  if(!nm||!nm.trim())return; nm=nm.trim();
+  var list=loadUserPresets().filter(function(p){return p.name!==nm;});
+  list.push({name:nm,cfg:getSettingsObj()});
+  saveUserPresets(list);renderPresets();$('presetSel').value='u:'+nm;$('presetDel').hidden=false;
+};
+$('presetDel').onclick=function(){
+  var v=$('presetSel').value;if(!v.startsWith('u:'))return;
+  var nm=v.slice(2);saveUserPresets(loadUserPresets().filter(function(p){return p.name!==nm;}));
+  $('presetSel').value='';renderPresets();
+};
+$('presetExp').onclick=function(){
+  var blob=new Blob([JSON.stringify(getSettingsObj(),null,2)],{type:'application/json'});
+  saveBlob('pdf2dxf-settings.json',blob);
+};
+$('presetImp').onclick=function(){$('presetFile').click();};
+$('presetFile').onchange=async function(){
+  var f=this.files&&this.files[0];this.value='';if(!f)return;
+  try{var o=JSON.parse(await f.text());applySettingsObj(o);saveSettings();setStatus($('status'),'已匯入設定檔 '+f.name+'。','ok');}
+  catch(e){setStatus($('status'),'設定檔格式不正確，無法匯入。','bad');}
+};
+$('presetReset').onclick=function(){
+  applySettingsObj(DEFAULTS);hiddenLayers={};saveSettings();$('presetSel').value='';$('presetDel').hidden=true;
+  if(cur)refreshLayerManager();
+};
+(function initSaved(){
+  try{var o=JSON.parse(localStorage.getItem(SKEY)||'null');if(o)applySettingsObj(o);}catch(e){}
+  syncOptionStates();renderPresets();applyLang();
+})();
+
+/* ---------- 事件綁定 ---------- */
 var drop=$('drop'),fileIn=$('file');
 drop.onclick=function(){fileIn.click();};
 drop.onkeydown=function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();fileIn.click();}};
@@ -1404,14 +2335,88 @@ fileIn.onchange=function(){addFiles(fileIn.files);fileIn.value='';};
 ['dragenter','dragover'].forEach(function(t){document.addEventListener(t,function(e){e.preventDefault();drop.classList.add('over');});});
 ['dragleave','drop'].forEach(function(t){document.addEventListener(t,function(e){e.preventDefault();drop.classList.remove('over');});});
 document.addEventListener('drop',function(e){if(e.dataTransfer&&e.dataTransfer.files.length)addFiles(e.dataTransfer.files);});
+
+/* Ctrl+V 貼上剪貼簿圖片 */
+document.addEventListener('paste',function(e){
+  var tag=(document.activeElement&&document.activeElement.tagName)||'';
+  if(tag==='INPUT'||tag==='TEXTAREA')return;
+  var items=e.clipboardData&&e.clipboardData.items;if(!items)return;
+  var imgs=[];
+  for(var i=0;i<items.length;i++){
+    if(items[i].type&&items[i].type.indexOf('image/')===0){
+      var b=items[i].getAsFile();
+      if(b){var now=new Date(),ts=('0'+now.getHours()).slice(-2)+('0'+now.getMinutes()).slice(-2)+('0'+now.getSeconds()).slice(-2);imgs.push(new File([b],'剪貼簿圖片_'+ts+'.png',{type:b.type||'image/png'}));}
+    }
+  }
+  if(imgs.length){e.preventDefault();addFiles(imgs);}
+});
+
+/* 常用比例快選 */
+$('scaleChips').addEventListener('click',function(e){
+  var sc=e.target&&e.target.getAttribute('data-sc');if(!sc)return;
+  $('scale').value=sc;
+  allPages().forEach(function(p){if(p.inp)p.inp.placeholder=sc;});
+  saveSettings();
+});
+
 $('selAll').onclick=function(){allPages().forEach(function(p){p.sel=true;});renderList();};
 $('selNone').onclick=function(){allPages().forEach(function(p){p.sel=false;});renderList();};
-$('clear').onclick=function(){files.forEach(function(f){try{f.doc.destroy();}catch(e){}});files=[];cur=null;endTools();$('warpBtn').disabled=true;$('sheet').hidden=true;$('empty').hidden=false;$('pvTitle').textContent='預覽';setStatus($('loadStatus'),'');setStatus($('pvStatus'),'');setStatus($('status'),'');$('sum').hidden=$('layers').hidden=true;renderList();};
+$('clear').onclick=function(){
+  files.forEach(function(f){try{if(f.doc)f.doc.destroy();}catch(e){}if(f.blobUrl)URL.revokeObjectURL(f.blobUrl);});
+  files=[];cur=null;lastLayerData=null;hiddenLayers={};endTools();
+  $('warpBtn').disabled=true;$('sheet').hidden=true;$('empty').hidden=false;$('coordHud').hidden=true;
+  $('layerMgr').hidden=true;$('layerMgrBtn').classList.remove('on');$('layerMgrBtn').setAttribute('aria-pressed','false');
+  $('pvTitle').textContent=(I18N[curLang]||I18N['zh-Hant']).pvTitle;
+  setStatus($('loadStatus'),'');setStatus($('pvStatus'),'');setStatus($('status'),'');$('sum').hidden=$('layers').hidden=true;
+  renderList();
+};
 $('scale').oninput=function(){allPages().forEach(function(p){if(p.inp)p.inp.placeholder=String(gScale());});};
-$('mode').onchange=function(){allPages().forEach(updateChip);drawOverlay();};
+$('mode').onchange=function(){syncOptionStates();allPages().forEach(updateChip);updateViewButtons();lastLayerData=null;drawOverlay();};
+$('fmt').onchange=syncOptionStates;$('out').onchange=updateDlNote;$('text').addEventListener('change',syncOptionStates);
+$('layerMode').onchange=function(){hiddenLayers={};refreshLayerManager();if(viewMode!=='src')drawOverlay();};
 $('pclip').addEventListener('change',function(){if(cur&&!cur.isImg)vecOf(cur);});
-['fill','text','photo','arc','dashm','join','pclip','straight','dpi','thr','tol'].forEach(function(id){$(id).addEventListener('change',function(){if(viewMode!=='src')drawOverlay();});});
-$('vSrc').onclick=function(){setView('src');};$('vMix').onclick=function(){setView('mix');};$('vOut').onclick=function(){setView('out');};
+['fillMode','text','photo','arc','dashm','join','pclip','straight','dpi','minSeg','thr','tol'].forEach(function(id){
+  $(id).addEventListener('change',function(){lastLayerData=null;if(viewMode!=='src')drawOverlay();});
+});
+$('lmap').addEventListener('change',function(){refreshLayerManager();if(viewMode!=='src')drawOverlay();});
+
+/* 預覽檢視與混合控制 */
+$('vSrc').onclick=function(){setView('src');};$('vMix').onclick=function(){setView('mix');};$('vOut').onclick=function(){setView('out');};$('vBin').onclick=function(){setView('bin');};
+$('mixAlpha').oninput=function(){$('mixAlphaVal').textContent=this.value+'%';applySplitClip();};
+$('splitToggle').onchange=function(){applySplitClip();if(viewMode==='mix')drawOverlay();};
+$('layerMgrBtn').onclick=function(){
+  var showM=$('layerMgr').hidden;$('layerMgr').hidden=!showM;
+  $('layerMgrBtn').classList.toggle('on',showM);$('layerMgrBtn').setAttribute('aria-pressed',String(showM));
+  if(showM) refreshLayerManager();
+};
+$('lmAll').onclick=function(){hiddenLayers={};refreshLayerManager();if(viewMode!=='src')drawOverlay();};
+$('lmNone').onclick=function(){
+  if(!lastLayerData)return;
+  var lm=$('layerMode').value;
+  lastLayerData.d.polys.forEach(function(q){hiddenLayers[PDF2DXF.layerOf(q,lm).name.toUpperCase()]=true;});
+  if(lastLayerData.d.texts.length) hiddenLayers['TEXT']=true;
+  refreshLayerManager();if(viewMode!=='src')drawOverlay();
+};
+$('lmInv').onclick=function(){
+  if(!lastLayerData)return;
+  var lm=$('layerMode').value,seen={};
+  lastLayerData.d.polys.forEach(function(q){var k=PDF2DXF.layerOf(q,lm).name.toUpperCase();if(seen[k])return;seen[k]=1;if(hiddenLayers[k])delete hiddenLayers[k];else hiddenLayers[k]=true;});
+  if(lastLayerData.d.texts.length){if(hiddenLayers['TEXT'])delete hiddenLayers['TEXT'];else hiddenLayers['TEXT']=true;}
+  refreshLayerManager();if(viewMode!=='src')drawOverlay();
+};
+
+/* 拉霸對比拖曳 */
+var splitDrag=false;
+$('splitLine').addEventListener('pointerdown',function(e){e.stopPropagation();splitDrag=true;this.setPointerCapture(e.pointerId);});
+$('splitLine').addEventListener('pointermove',function(e){
+  if(!splitDrag)return;
+  var r=$('sheet').getBoundingClientRect();
+  splitPct=Math.max(2,Math.min(98,(e.clientX-r.left)/r.width*100));
+  applySplitClip();
+});
+$('splitLine').addEventListener('pointerup',function(){splitDrag=false;});
+
+/* 縮放、平移（支援中鍵與 Space 拖曳）與即時 CAD 座標 HUD */
 function zoomAt(f,cx,cy){
   var v=$('view'),sh=$('sheet');if(sh.hidden)return;
   var r=sh.getBoundingClientRect(),fx=(cx-r.left)/r.width,fy=(cy-r.top)/r.height,nz=Math.min(24,Math.max(0.25,zoom*f));
@@ -1419,19 +2424,20 @@ function zoomAt(f,cx,cy){
   var r2=sh.getBoundingClientRect();v.scrollLeft+=(r2.left+fx*r2.width)-cx;v.scrollTop+=(r2.top+fy*r2.height)-cy;
 }
 function zoomBtn(f){var r=$('view').getBoundingClientRect();zoomAt(f,r.left+r.width/2,r.top+r.height/2);}
-$('zIn').onclick=function(){zoomBtn(1.5);};
-$('zOut').onclick=function(){zoomBtn(1/1.5);};
-$('zFit').onclick=function(){zoom=1;applyZoom();};
+$('zIn').onclick=function(){zoomBtn(1.5);};$('zOut').onclick=function(){zoomBtn(1/1.5);};$('zFit').onclick=function(){zoom=1;applyZoom();};
+
 var view=$('view'),ptrs=new Map(),drag=null,moved=false,pinch=0,suppressClick=false,hoverRaf=0;
 view.addEventListener('wheel',function(e){if(!cur)return;e.preventDefault();zoomAt(e.deltaY<0?1.2:1/1.2,e.clientX,e.clientY);},{passive:false});
+view.addEventListener('mousedown',function(e){if(e.button===1)e.preventDefault();});
 view.addEventListener('pointerdown',function(e){
-  if(!cur||e.button>0)return;
-  if(e.target===view&&(e.offsetX>view.clientWidth||e.offsetY>view.clientHeight))return; // 捲軸
+  if(!cur||(e.button!==0&&e.button!==1))return;
+  if(e.target===view&&(e.offsetX>view.clientWidth||e.offsetY>view.clientHeight))return;
   ptrs.set(e.pointerId,[e.clientX,e.clientY]);
-  if(ptrs.size===1){drag={x:e.clientX,y:e.clientY,sl:view.scrollLeft,st:view.scrollTop};moved=false;}
+  if(ptrs.size===1){drag={x:e.clientX,y:e.clientY,sl:view.scrollLeft,st:view.scrollTop,mid:e.button===1||spaceDown};moved=false;if(drag.mid)view.classList.add('panning');}
   else if(ptrs.size===2){var a=Array.from(ptrs.values());pinch=Math.hypot(a[0][0]-a[1][0],a[0][1]-a[1][1]);moved=true;}
 });
 view.addEventListener('pointermove',function(e){
+  if(cur&&e.pointerType==='mouse') updateCoordHud(e);
   if(!ptrs.has(e.pointerId)){if(e.pointerType==='mouse')hoverSnap(e);return;}
   ptrs.set(e.pointerId,[e.clientX,e.clientY]);
   if(ptrs.size===2&&pinch){
@@ -1439,26 +2445,53 @@ view.addEventListener('pointermove',function(e){
     if(Math.abs(d/pinch-1)>0.02){zoomAt(d/pinch,(a[0][0]+a[1][0])/2,(a[0][1]+a[1][1])/2);pinch=d;}
   }else if(drag&&ptrs.size===1){
     var dx=e.clientX-drag.x,dy=e.clientY-drag.y;
-    if(moved||Math.hypot(dx,dy)>5){moved=true;view.scrollLeft=drag.sl-dx;view.scrollTop=drag.st-dy;}
+    if(moved||drag.mid||Math.hypot(dx,dy)>5){moved=true;view.classList.add('panning');view.scrollLeft=drag.sl-dx;view.scrollTop=drag.st-dy;}
   }
 });
 function ptrUp(e){
   if(!ptrs.has(e.pointerId))return; ptrs.delete(e.pointerId); if(ptrs.size<2)pinch=0;
-  if(ptrs.size===0){drag=null;if(moved){suppressClick=true;setTimeout(function(){suppressClick=false;},0);}}
+  if(ptrs.size===0){drag=null;if(!spaceDown)view.classList.remove('panning');if(moved){suppressClick=true;setTimeout(function(){suppressClick=false;},0);}}
   else{var a=Array.from(ptrs.values())[0];drag={x:a[0],y:a[1],sl:view.scrollLeft,st:view.scrollTop};}
 }
 ['pointerup','pointercancel','pointerleave'].forEach(function(t){view.addEventListener(t,ptrUp);});
-function hoverSnap(e){ // 滑鼠移動時標出會貼齊的端點
+view.addEventListener('pointerleave',function(){$('coordHud').hidden=true;$('snapDot').hidden=true;});
+
+function updateCoordHud(e){
+  var hud=$('coordHud');if(!cur||$('sheet').hidden){hud.hidden=true;return;}
+  var r=$('ov').getBoundingClientRect();
+  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom){hud.hidden=true;return;}
+  var x=(e.clientX-r.left)/r.width*cur.w,y=cur.h-(e.clientY-r.top)/r.height*cur.h;
+  var un=$('unit').value,xf=PDF2DXF.sheetXform({scale:cur.scale||gScale(),geo:cur.geo,origin:cur.origin},un,0);
+  var cx=xf.ox+xf.a*x-xf.b*y,cy=xf.oy+xf.b*x+xf.a*y;
+  hud.hidden=false;
+  hud.textContent='X: '+cx.toFixed(2)+'  Y: '+cy.toFixed(2)+' '+un+(xf.isGeo?' [已定位]':' [1:'+(cur.scale||gScale())+']');
+}
+function hoverSnap(e){
   var dot=$('snapDot');
-  if(!cur||!(cal||geo)){dot.hidden=true;return;}
+  if(!cur||!(cal||geo||originPick)){dot.hidden=true;return;}
   if(hoverRaf)return;
   hoverRaf=requestAnimationFrame(function(){
-    hoverRaf=0;if(!cur||!(cal||geo)){dot.hidden=true;return;}
+    hoverRaf=0;if(!cur||!(cal||geo||originPick)){dot.hidden=true;return;}
     var r=$('ov').getBoundingClientRect(),x=(e.clientX-r.left)/r.width*cur.w,y=cur.h-(e.clientY-r.top)/r.height*cur.h,s=snapPt(x,y,r);
     if(s[0]===x&&s[1]===y){dot.hidden=true;return;}
     dot.hidden=false;dot.style.left=(s[0]/cur.w*100)+'%';dot.style.top=((1-s[1]/cur.h)*100)+'%';
   });
 }
+
+/* 鍵盤快捷鍵 */
+document.addEventListener('keydown',function(e){
+  var tag=(document.activeElement&&document.activeElement.tagName)||'';
+  if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT')return;
+  if(e.key==='Escape'){endTools();return;}
+  if(e.key===' '&&cur){e.preventDefault();spaceDown=true;view.classList.add('panning');return;}
+  if(!cur)return;
+  if(e.key==='1')setView('src');
+  else if(e.key==='2')setView('mix');
+  else if(e.key==='3')setView('out');
+  else if(e.key==='4'&&!$('vBin').hidden)setView('bin');
+});
+document.addEventListener('keyup',function(e){if(e.key===' '){spaceDown=false;if(!drag)view.classList.remove('panning');}});
+
 function parseMap(){
   var m={};
   $('lmap').value.split(/\r?\n/).forEach(function(line){
@@ -1468,10 +2501,7 @@ function parseMap(){
   });
   return m;
 }
-/* 記住設定（只存在這個瀏覽器） */
-var SAVE=['scale','unit','mode','layerMode','text','fill','arc','dashm','join','pclip','hatch','tfit','straight','photo','font','dpi','tf','thr','tol','out','ver','lmap','calUnit','warpUnit'],SKEY='pdf2dxf.settings.v1';
-function saveSettings(){try{var o={};SAVE.forEach(function(id){var el=$(id);o[id]=el.type==='checkbox'?el.checked:el.value;});localStorage.setItem(SKEY,JSON.stringify(o));}catch(e){}}
-(function(){try{var o=JSON.parse(localStorage.getItem(SKEY)||'null');if(!o)return;SAVE.forEach(function(id){var el=$(id);if(!el||!(id in o))return;if(el.type==='checkbox')el.checked=!!o[id];else if(el.tagName!=='SELECT'||Array.prototype.some.call(el.options,function(x){return x.value===o[id];}))el.value=o[id];});}catch(e){}})();
+
 document.addEventListener('change',saveSettings);
 window.addEventListener('resize',applyZoom);
 $('calBtn').onclick=function(){cal?calEnd():calStart();};
@@ -1484,6 +2514,7 @@ $('warpBtn').onclick=function(){warp?warpEnd():warpStart();};$('warpCancel').onc
 $('calDist').oninput=calUpdate;$('calUnit').onchange=calUpdate;
 $('calPage').onclick=function(){calApply(false);};$('calAll').onclick=function(){calApply(true);};
 $('go').onclick=function(){if(!busy)convert();};
+$('goQuick').onclick=function(){if(!busy)convert();};
 })();
 </script>
 </body>

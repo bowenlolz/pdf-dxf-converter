@@ -40,10 +40,10 @@ h1{font-size:22px;margin:0;font-weight:700;letter-spacing:.02em;text-wrap:balanc
 header p{margin:4px 0 0;color:var(--muted);max-width:72ch;font-size:14px}
 .mob-tabs{display:none;position:sticky;top:0;z-index:20;background:var(--paper);padding:8px 16px;border-bottom:1px solid var(--line);gap:8px}
 .mob-tabs button{flex:1;padding:9px 12px;font-weight:500}
-main{display:grid;grid-template-columns:minmax(340px,420px) 1fr;gap:16px;padding:12px 20px 32px;max-width:1540px;margin:0 auto;align-items:start}
+main{display:grid;grid-template-columns:minmax(320px,360px) minmax(0,1fr);gap:16px;padding:12px 20px 32px;max-width:1540px;margin:0 auto;align-items:start}
 .col{display:flex;flex-direction:column;gap:12px;min-width:0}
 .col-right{position:sticky;top:12px}
-@media (max-width:860px){
+@media (max-width:980px){
   header{padding:12px 16px 4px}
   .mob-tabs{display:flex}
   main{grid-template-columns:1fr;padding:12px 16px 24px}
@@ -150,12 +150,19 @@ footer{max-width:1540px;margin:0 auto;padding:0 20px 28px;color:var(--muted);fon
 footer a{color:var(--accent);text-decoration:none}
 footer a:hover{text-decoration:underline}
 [hidden]{display:none!important}
+.warning{color:var(--warn);border-left:3px solid var(--warn);padding:6px 9px;background:var(--paper)}
+#pvTitle{flex:1 1 100%;overflow-wrap:anywhere}
+#pvTitle+.sp{display:none}
+section{border-radius:10px}
+.drop{border-radius:8px}
+button{min-height:34px}
+@media(max-width:980px){.view{height:min(64vh,700px);min-height:260px}.sticky-cta{bottom:0}}
 </style>
 </head>
 <body>
 <header>
   <div class="hdr-left">
-    <h1><span data-i18n="title">PDF 轉 DXF 工程圖轉換</span><span class="ver-pill">v2.0</span></h1>
+    <h1><span data-i18n="title">PDF 轉 DXF 工程圖轉換</span><span class="ver-pill">v2.1</span></h1>
     <p data-i18n="subtitle">向量 PDF 直接取出線條與文字，掃描圖以中心線描圖。檔案只在這台裝置的瀏覽器內處理，不會上傳。</p>
   </div>
   <div class="hdr-right">
@@ -256,6 +263,7 @@ footer a:hover{text-decoration:underline}
         <div class="og-title"><span data-i18n="scanGroupTitle">掃描圖／圖片描線選項</span></div>
         <label class="chk"><input type="checkbox" id="straight"><span data-i18n="optStraight">掃描線條拉正（近似水平、垂直的線對齊）</span></label>
         <label class="chk"><input type="checkbox" id="photo"><span data-i18n="optPhoto">照片模式：翻拍圖片有陰影或光線不均時勾選</span></label>
+        <label class="chk"><input type="checkbox" id="repair"><span data-i18n="optRepair">修補 1 像素斷線（可能連接原本分開的線）</span></label>
         <div class="row">
           <label><span data-i18n="dpiLabel">掃描描線解析度</span>
             <select id="dpi"><option value="150">150 dpi（快）</option><option value="200" selected>200 dpi</option><option value="300">300 dpi（細）</option></select>
@@ -298,9 +306,11 @@ S_FF0000_W025=給水管,1
       <label><span data-i18n="outLabel">多頁輸出方式</span>
         <select id="out"><option value="separate">每頁一個檔案</option><option value="merge">全部頁面合併在同一個檔案</option></select>
       </label>
+      <p class="hint warning" id="scaleWarning" role="status" hidden></p>
+      <p class="hint warning" id="geoWarning" role="status" hidden></p>
       <button class="primary" id="go" disabled data-i18n="goBtn">轉換並下載</button>
       <progress id="prog" value="0" max="1" hidden></progress>
-      <div class="status" id="status"></div>
+      <div class="status" id="status" role="status" aria-live="polite"></div>
       <div class="sum" id="sum" hidden></div>
       <div class="layers" id="layers" hidden></div>
     </section>
@@ -412,7 +422,7 @@ S_FF0000_W025=給水管,1
         </div>
         <div class="coord-hud" id="coordHud" hidden>X: 0.00  Y: 0.00 mm</div>
       </div>
-      <div class="status" id="pvStatus"></div>
+      <div class="status" id="pvStatus" role="status" aria-live="polite"></div>
       <div class="kbd-bar">
         <span><kbd>滾輪</kbd> <span data-i18n="kZoom">縮放</span></span>
         <span><kbd>中鍵</kbd>/<kbd>Space</kbd> <span data-i18n="kPan">拖曳</span></span>
@@ -435,7 +445,7 @@ S_FF0000_W025=給水管,1
 </main>
 
 <footer>
-  <span>PDF → DXF Engineering Converter <strong>v2.0</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
+  <span>PDF → DXF Engineering Converter <strong>v2.1</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
   <span>
     <a href="https://github.com/bowenlolz/pdf-dxf-converter" target="_blank" rel="noopener">GitHub</a> ·
     <a href="https://github.com/bowenlolz/pdf-dxf-converter/issues" target="_blank" rel="noopener" data-i18n="footIssue">問題回報</a>
@@ -760,7 +770,9 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       if (mem.length === 1) continue;
       if (pre.length) { var hd = []; for (j = pre.length - 2; j >= 0; j -= 2) hd.push(pre[j], pre[j + 1]); pts = hd.concat(pts); }
       var q = polys[i];
-      out.push({ pts: pts, closed: false, kind: q.kind, color: q.color, w: q.w, dash: q.dash, dp: q.dp, layer: q.layer, joined: mem.length });
+      var closed = pts.length >= 8 && kq(pts[0],pts[1])===kq(pts[pts.length-2],pts[pts.length-1]);
+      if (closed) pts.splice(-2);
+      out.push({ pts: pts, closed: closed, kind: q.kind, color: q.color, w: q.w, dash: q.dash, dp: q.dp, layer: q.layer, joined: mem.length });
       mem.forEach(function (m) { rm[m] = 1; });
     }
     var any = false; for (i = 0; i < n; i++) if (rm[i]) { any = true; break; }
@@ -887,27 +899,40 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
         fg = keep;
       }
     }
-    // 階梯像素清除，使骨架為單像素寬
-    for (var pass = 0; pass < 2; pass++) {
-      for (var q = 0; q < fg.length; q++) {
-        i = fg[q]; if (!b[i]) continue;
-        var N = b[i - W], NE = b[i - W + 1], E = b[i + 1], SE = b[i + W + 1], S = b[i + W], SW = b[i + W - 1], Wt = b[i - 1], NW = b[i - W - 1];
-        var rm = pass === 0
-          ? (N && ((E && !NE && !SW && (!Wt || !S)) || (Wt && !NW && !SE && (!E || !S))))
-          : (S && ((E && !SE && !NW && (!Wt || !N)) || (Wt && !SW && !NE && (!E || !N))));
-        if (rm) b[i] = 0;
-      }
+    // Preserve skeleton pixels; suppress redundant diagonal graph edges.
+    function adjacent(i, d) {
+      if (!b[i + nb[d]]) return false;
+      return !(d & 1) || (!b[i + nb[(d + 7) % 8]] && !b[i + nb[(d + 1) % 8]]);
     }
-    fg = fg.filter(function (v) { return b[v]; });
+    function deg(i) {
+      var n = 0;
+      for (var d = 0; d < 8; d++) if (adjacent(i, d)) n++;
+      return n;
+    }
+    // Optional one-pixel repair: bridge only aligned terminal pixels.
+    if (opt.repair) {
+      var bridges = new Set();
+      for (var bi = 0; bi < fg.length; bi++) {
+        var end = fg[bi];
+        if (deg(end) !== 1) continue;
+        for (var bd = 0; bd < 8; bd++) {
+          if (!adjacent(end, (bd + 4) % 8)) continue;
+          var mid = end + nb[bd], far = mid + nb[bd];
+          if (mid % W === 0 || mid % W === W - 1 || mid < W || mid >= (Hh - 1) * W) continue;
+          if (b[mid] || !b[far] || deg(far) !== 1 || !adjacent(far, bd)) continue;
+          bridges.add(mid);
+        }
+      }
+      bridges.forEach(function (p) { b[p] = 1; fg.push(p); });
+    }
 
-    function deg(i) { return b[i - W] + b[i - W + 1] + b[i + 1] + b[i + W + 1] + b[i + W] + b[i + W - 1] + b[i - 1] + b[i - W - 1]; }
     var vis = new Uint8Array(W * Hh), paths = [];
     function walk(s, n1) {
       var path = [s, n1], prev = s, c = n1, guard = 0;
       while (deg(c) === 2 && c !== s && guard++ < 1e7) {
         vis[c] = 1;
         var nx = -1;
-        for (var d = 0; d < 8; d++) { var t = c + nb[d]; if (b[t] && t !== prev) { nx = t; break; } }
+        for (var d = 0; d < 8; d++) { var t = c + nb[d]; if (adjacent(c, d) && t !== prev) { nx = t; break; } }
         if (nx < 0) break;
         prev = c; c = nx; path.push(c);
       }
@@ -919,7 +944,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       var s = nodes[i];
       if (deg(s) === 0) continue;
       for (var d = 0; d < 8; d++) {
-        var t = s + nb[d]; if (!b[t]) continue;
+        var t = s + nb[d]; if (!adjacent(s, d)) continue;
         var dt = deg(t);
         if (dt === 2) { if (vis[t]) continue; paths.push(walk(s, t)); }
         else if (s < t) paths.push([s, t]);
@@ -930,7 +955,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       if (vis[c0] || deg(c0) !== 2) continue;
       vis[c0] = 1;
       var first = -1;
-      for (d = 0; d < 8; d++) if (b[c0 + nb[d]]) { first = c0 + nb[d]; break; }
+      for (d = 0; d < 8; d++) if (adjacent(c0, d)) { first = c0 + nb[d]; break; }
       if (first < 0) continue;
       var lp = walk(c0, first);
       paths.push(lp);
@@ -956,7 +981,8 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
         if (m > 0) totLen += Math.hypot(sp[m][0] - sp[m - 1][0], sp[m][1] - sp[m - 1][1]);
       }
       if (minLen > 0 && totLen < minLen) continue;
-      if (flat.length >= 4) out.push({ pts: flat, closed: false });
+      if (closed && flat.length >= 8) { flat.splice(-2); out.push({ pts: flat, closed: true }); }
+      else if (!closed && flat.length >= 4) out.push({ pts: flat, closed: false });
     }
     return { polys: out, threshold: thr };
   }
@@ -1056,7 +1082,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     for (i = 0; i < n; i++) { mx += g.src[i][0] / n; my += g.src[i][1] / n; MX += g.dst[i][0] / n; MY += g.dst[i][1] / n; }
     var sa = 0, sb = 0, sd = 0;
     for (i = 0; i < n; i++) { var dx = g.src[i][0] - mx, dy = g.src[i][1] - my, DX = g.dst[i][0] - MX, DY = g.dst[i][1] - MY; sa += dx * DX + dy * DY; sb += dx * DY - dy * DX; sd += dx * dx + dy * dy; }
-    if (!(sd > 0) || (!sa && !sb)) return null;
+    if (!(sd > 0) || (!sa && !sb) || ![sd, sa, sb].every(Number.isFinite)) return null;
     var a = sa / sd, bb = sb / sd, ox = MX - (a * mx - bb * my), oy = MY - (bb * mx + a * my), res = [];
     for (i = 0; i < n; i++) res.push(Math.hypot(ox + a * g.src[i][0] - bb * g.src[i][1] - g.dst[i][0], oy + bb * g.src[i][0] + a * g.src[i][1] - g.dst[i][1]));
     return { a: a, b: bb, ox: ox, oy: oy, res: res };
@@ -1298,7 +1324,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
   if (typeof WorkerGlobalScope !== 'undefined' && root instanceof WorkerGlobalScope) { // 背景執行掃描描線
     root.onmessage = function (ev) {
       var m = ev.data, g = m.gray;
-      try { if (m.photo) g = adaptive(g, m.w, m.h); var r = traceBitmap(g, m.w, m.h, m.opt); root.postMessage({ id: m.id, polys: r.polys.map(function (p) { return p.pts; }), threshold: r.threshold }); }
+      try { if (m.photo) g = adaptive(g, m.w, m.h); var r = traceBitmap(g, m.w, m.h, m.opt); root.postMessage({ id: m.id, polys: r.polys, threshold: r.threshold }); }
       catch (e) { root.postMessage({ id: m.id, error: String(e && e.message || e) }); }
     };
   }
@@ -1327,7 +1353,7 @@ var I18N={
     modeLabel:'頁面類型',layerModeLabel:'圖層分法',vecGroupTitle:'向量圖選項',fillModeLabel:'填滿區域處理',fontLabel:'文字字型',
     optText:'文字轉為可編輯的 CAD 文字',optTfit:'文字寬度對齊原圖',optArc:'圓與圓弧轉為真正的圓弧物件',
     optDashm:'共線的短線段合併為一條虛線',optJoin:'相接的線段接成聚合線，並刪除重複線',optPclip:'依 PDF 的裁切範圍與頁面邊界裁掉看不到的線',
-    scanGroupTitle:'掃描圖／圖片描線選項',optStraight:'掃描線條拉正（近似水平、垂直的線對齊）',optPhoto:'照片模式：翻拍圖片有陰影或光線不均時勾選',
+    scanGroupTitle:'掃描圖／圖片描線選項',optStraight:'掃描線條拉正（近似水平、垂直的線對齊）',optPhoto:'照片模式：翻拍圖片有陰影或光線不均時勾選',optRepair:'修補 1 像素斷線（可能連接原本分開的線）',
     dpiLabel:'掃描描線解析度',minSegLabel:'忽略短碎線（像素）',advTitle:'進階參數與圖層對應表',
     tfLabel:'文字高度係數',thrLabel:'掃描黑白門檻（0 自動）',tolLabel:'描線簡化容差（像素）',
     tfHint:'文字高度係數：CAD 字高約為 PDF 字級的 0.72 倍。調門檻時可在預覽區切「二值化」即時核對。',
@@ -1361,7 +1387,7 @@ var I18N={
     modeLabel:'Page Mode',layerModeLabel:'Layer Grouping',vecGroupTitle:'Vector PDF Options',fillModeLabel:'Filled Regions',fontLabel:'CAD Font',
     optText:'Convert text to editable CAD TEXT',optTfit:'Fit text width to original',optArc:'Reconstruct true CIRCLE / ARC entities',
     optDashm:'Merge collinear short dashes into dashed lines',optJoin:'Join connected segments into polylines & deduplicate',optPclip:'Clip geometry to PDF clip boxes & page bounds',
-    scanGroupTitle:'Scan / Image Tracing Options',optStraight:'Orthogonal straighten (snap near H/V lines)',optPhoto:'Photo mode (adaptive threshold for uneven lighting)',
+    scanGroupTitle:'Scan / Image Tracing Options',optStraight:'Orthogonal straighten (snap near H/V lines)',optPhoto:'Photo mode (adaptive threshold for uneven lighting)',optRepair:'Repair 1-pixel gaps (may join separate lines)',
     dpiLabel:'Scan Trace DPI',minSegLabel:'Min Stroke Length (px)',advTitle:'Advanced Parameters & Layer Mapping',
     tfLabel:'Text Height Factor',thrLabel:'Binarize Threshold (0=Auto)',tolLabel:'Simplify Tolerance (px)',
     tfHint:'Text height factor defaults to 0.72× PDF size. Switch preview to "Binarize" to tune threshold visually.',
@@ -1393,7 +1419,7 @@ function applyLang(){
   });
   $('langBtn').textContent=curLang==='zh-Hant'?'EN':'繁中';
   updateThemeBtn();
-  updateDlNote();
+  updateDlNote();refreshGo();
   try{localStorage.setItem('pdf2dxf.lang',curLang);}catch(e){}
 }
 function isDark(){
@@ -1455,11 +1481,11 @@ function opts(){
   var fm=$('fillMode').value;
   return {
     mode:$('mode').value,dpi:+$('dpi').value,thr:+$('thr').value||0,tol:+$('tol').value||1,minSeg:+$('minSeg').value||0,
-    text:$('text').checked,fill:fm!=='none',hatch:fm==='hatch',photo:$('photo').checked,
+    text:$('text').checked,fill:fm!=='none',hatch:fm==='hatch',photo:$('photo').checked,repair:$('repair').checked,
     arc:$('arc').checked,dashm:$('dashm').checked,join:$('join').checked,pclip:$('pclip').checked,straight:$('straight').checked
   };
 }
-function gScale(){var v=+$('scale').value;return v>0?v:1;}
+function gScale(){var v=+$('scale').value;return Number.isFinite(v)&&v>0?v:1;}
 function pageDeg(p){return ((p.rot||0)+(p.deskew||0));}
 function rotDims(w,h,degCW){
   var d=((degCW||0)%360+360)%360;
@@ -1484,13 +1510,15 @@ var hosted=!!(window.claude&&typeof window.claude.use==='function');
 var dlP=hosted?window.claude.use('downloads').catch(function(){return null;}):Promise.resolve(null);
 function updateDlNote(){
   var fmt=$('fmt').value.toUpperCase(),out=$('out').value;
+  $('geoWarning').hidden=fmt!=='GEOJSON';
+  $('geoWarning').textContent=curLang==='en'?'GeoJSON uses drawing coordinates, not WGS84 longitude/latitude. Set the correct CRS in GIS before use.':'GeoJSON 採圖面座標，非 WGS84 經緯度。GIS 使用前須指定正確座標系統。';
   if(hosted){$('dlNote').textContent='下載：此檢視環境只支援存出 ZIP，轉出的 '+fmt+' 檔會包在 ZIP 內，解壓後即可開啟。';return;}
   if(out==='merge') $('dlNote').textContent='下載：所有勾選頁面將合併存成單一 '+fmt+' 檔。';
   else $('dlNote').textContent='下載：單頁輸出直接存成 '+fmt+' 檔，多頁會自動打包成一個 ZIP。';
 }
 function syncOptionStates(){
   var m=$('mode').value;
-  var vecOff=m==='scan',scanOff=m==='vector';
+  var vecOff=m==='scan',scanOff=m==='vector'&&!allPages().some(function(p){return p.isImg;});
   $('vecOpts').classList.toggle('dim',vecOff);
   $('vecOpts').querySelectorAll('input,select').forEach(function(el){el.disabled=vecOff;});
   $('scanOpts').classList.toggle('dim',scanOff);
@@ -1530,10 +1558,11 @@ async function addFiles(list){
       renderList();return;
     }
   }
+  syncOptionStates();
   var np=allPages().length;
   setStatus($('loadStatus'),'已載入 '+files.length+' 個檔案，共 '+np+' 頁。'+(hasImg?'圖片請用「量測與校正」設定比例。':''),'ok');
   renderList();
-  if(!cur&&np) await show(allPages()[0]);
+  if(np) await show(files[files.length-1].pages[0]);
   analyseAll();
 }
 async function analyseAll(){
@@ -1577,22 +1606,28 @@ async function renderPageCanvas(p,scaleFactor){
 }
 
 async function scanOf(p,o){
-  var deg=pageDeg(p),key=o.dpi+'/'+o.thr+'/'+o.tol+'/'+o.photo+'/'+o.minSeg+'/'+deg.toFixed(2);
+  var deg=pageDeg(p),key=o.dpi+'/'+o.thr+'/'+o.tol+'/'+o.photo+'/'+o.repair+'/'+o.minSeg+'/'+deg.toFixed(2);
   if(p.scan&&p.scan.key===key) return p.scan.polys;
+  if(p.scanPending&&p.scanPending.key===key) return p.scanPending.promise;
+  var pending={key:key};p.scanPending=pending;
+  var width=p.w,height=p.h;
+  pending.promise=(async function(){
   var s=(p.isImg?200:o.dpi)/72, lim=Math.sqrt(16e6/(p.w*p.h)); if(s>lim) s=lim;
   var c=await renderPageCanvas(p,s);
   var ctx=c.getContext('2d',{willReadFrequently:true});
   var d=ctx.getImageData(0,0,c.width,c.height).data,g=new Uint8Array(c.width*c.height);
   for(var i=0,j=0;i<g.length;i++,j+=4) g[i]=(d[j]*77+d[j+1]*150+d[j+2]*29)>>8;
   var cw=c.width,ch=c.height; c.width=c.height=0;
-  var r=await traceAsync(g,cw,ch,o.photo,{threshold:o.photo?127:o.thr,tol:o.tol,minLen:o.minSeg});
-  var sx=p.w/cw,sy=p.h/ch;
+  var r=await traceAsync(g,cw,ch,o.photo,{threshold:o.photo?127:o.thr,tol:o.tol,minLen:o.minSeg,repair:o.repair});
+  var sx=width/cw,sy=height/ch;
   var polys=r.polys.map(function(a){
-    var pts=a.slice(); for(var k=0;k<pts.length;k+=2){pts[k]=pts[k]*sx;pts[k+1]=p.h-pts[k+1]*sy;}
-    return {pts:pts,closed:false,kind:'SCAN',color:0,w:0};
+    var pts=a.pts.slice(); for(var k=0;k<pts.length;k+=2){pts[k]=pts[k]*sx;pts[k+1]=height-pts[k+1]*sy;}
+    return {pts:pts,closed:a.closed,kind:'SCAN',color:0,w:0};
   });
-  p.scan={key:key,polys:polys,threshold:r.threshold};
+  if(p.scanPending===pending)p.scan={key:key,polys:polys,threshold:r.threshold};
   return polys;
+  })();
+  try{return await pending.promise;}finally{if(p.scanPending===pending)p.scanPending=null;}
 }
 var tracer=null,traceSeq=0,tracePend={};
 function getTracer(){
@@ -1604,7 +1639,7 @@ function getTracer(){
   }catch(e){tracer=false;}
   return tracer;
 }
-function traceSync(g,w,h,photo,opt){ if(photo)g=PDF2DXF.adaptive(g,w,h); var r=PDF2DXF.traceBitmap(g,w,h,opt); return {polys:r.polys.map(function(p){return p.pts;}),threshold:r.threshold}; }
+function traceSync(g,w,h,photo,opt){ if(photo)g=PDF2DXF.adaptive(g,w,h); var r=PDF2DXF.traceBitmap(g,w,h,opt); return {polys:r.polys,threshold:r.threshold}; }
 function traceAsync(g,w,h,photo,opt){
   var t=getTracer();
   if(!t) return tick().then(function(){return traceSync(g,w,h,photo,opt);});
@@ -1667,7 +1702,7 @@ function renderList(){
       var chip=document.createElement('span');p.chip=chip;
       var sc=document.createElement('span');sc.className='sc';sc.append('1:');
       var inp=document.createElement('input');inp.type='number';inp.min='0';inp.step='any';inp.id='sc'+fi+'_'+p.n;inp.placeholder=String(gScale());inp.value=p.scale||'';inp.setAttribute('aria-label','第 '+p.n+' 頁比例');
-      inp.onchange=function(){var v=+inp.value;p.scale=v>0?v:null;}; p.inp=inp; sc.appendChild(inp);
+      inp.onchange=function(){var v=+inp.value;p.scale=Number.isFinite(v)&&v>0?v:null;refreshGo();}; p.inp=inp; sc.appendChild(inp);
       row.append(cb,bt,chip,sc);box.appendChild(row);updateChip(p);
     });
   });
@@ -1676,6 +1711,9 @@ function renderList(){
 }
 function refreshGo(){
   var ps=allPages(),selCnt=ps.filter(function(p){return p.sel;}).length;
+  var uncal=ps.filter(function(p){return p.sel&&p.isImg&&!p.scale&&!p.geo;}).length;
+  $('scaleWarning').hidden=!uncal;
+  $('scaleWarning').textContent=curLang==='en'?uncal+' image(s) use an assumed 200 dpi; measure and calibrate before relying on dimensions.':uncal+' 張圖片尚未個別校正（預設以 200 dpi 換算），精確尺寸請先量測與校正。';
   var dis=busy||selCnt===0;
   $('go').disabled=dis;$('goQuick').disabled=dis;
   $('stickyGoBar').hidden=ps.length===0;
@@ -1684,10 +1722,11 @@ function refreshGo(){
 
 /* ---------- 視覺化圖層管理 ---------- */
 async function refreshLayerManager(){
+  var active=cur;
   if(!cur){$('layerMgrBtn').textContent=(I18N[curLang]||I18N['zh-Hant']).layerMgrBtn;return;}
   var d;
   try{d=lastLayerData&&lastLayerData.p===cur?lastLayerData.d:await dataOf(cur,opts());}catch(e){return;}
-  if(cur!==(lastLayerData?lastLayerData.p:cur)) return;
+  if(cur!==active) return;
   var lm=$('layerMode').value,map=parseMap(),counts={},order=[];
   d.polys.forEach(function(q){
     var L=PDF2DXF.layerOf(q,lm),k=L.name.toUpperCase();
@@ -1960,7 +1999,7 @@ function rotStart(){
 function rotEnd(){ rotOpen=false;$('rotPanel').hidden=true;$('rotBtn').classList.remove('on');$('rotBtn').setAttribute('aria-pressed','false'); }
 function applyPageRot(){
   if(!cur)return;
-  updatePageDims(cur);cur.scan=null;cur.geo=null;cur.crop=null;cur.origin=null;lastLayerData=null;
+  updatePageDims(cur);cur.scan=null;cur.scanPending=null;cur.geo=null;cur.crop=null;cur.origin=null;lastLayerData=null;
   renderList();show(cur);
 }
 $('rotBtn').onclick=function(){rotOpen?rotEnd():rotStart();};
@@ -2014,7 +2053,7 @@ async function warpApply(){
     od[o+2]=S[q+2]*w00+S[q+6]*w10+S[r2+2]*w01+S[r2+6]*w11;
   }}
   octx.putImageData(O,0,0);sc0.width=sc0.height=0;
-  p.src=oc;p.pxW=ow;p.pxH=oh;p.baseW=p.w=ow*72/200;p.baseH=p.h=oh*72/200;p.rot=0;p.deskew=0;p.vec={w:p.w,h:p.h,polys:[],texts:[],images:1};p.scan=null;p.warped=true;p.geo=null;p.crop=null;p.origin=null;
+  p.src=oc;p.pxW=ow;p.pxH=oh;p.baseW=p.w=ow*72/200;p.baseH=p.h=oh*72/200;p.rot=0;p.deskew=0;p.vec={w:p.w,h:p.h,polys:[],texts:[],images:1};p.scan=null;p.scanPending=null;p.warped=true;p.geo=null;p.crop=null;p.origin=null;
   var note='已拉正。';
   if(rw>0){var N=+(rw*u/(W*72/200*PT_MM)).toPrecision(8);p.scale=N;note+='依圖框寬 '+rw+' 設定比例 1:'+N+'。';}
   else note+='請再用「量測與校正」設定比例。';
@@ -2022,7 +2061,7 @@ async function warpApply(){
 }
 function warpReset(){
   var p=cur;if(!p||!p.warped)return;
-  p.src=p.orig;p.pxW=p.orig.naturalWidth;p.pxH=p.orig.naturalHeight;p.baseW=p.w=p.pxW*72/200;p.baseH=p.h=p.pxH*72/200;p.rot=0;p.deskew=0;p.vec={w:p.w,h:p.h,polys:[],texts:[],images:1};p.scan=null;p.warped=false;p.scale=null;p.geo=null;p.crop=null;p.origin=null;
+  p.src=p.orig;p.pxW=p.orig.naturalWidth;p.pxH=p.orig.naturalHeight;p.baseW=p.w=p.pxW*72/200;p.baseH=p.h=p.pxH*72/200;p.rot=0;p.deskew=0;p.vec={w:p.w,h:p.h,polys:[],texts:[],images:1};p.scan=null;p.scanPending=null;p.warped=false;p.scale=null;p.geo=null;p.crop=null;p.origin=null;
   warpEnd();renderList();show(p);
 }
 
@@ -2082,10 +2121,11 @@ function buildOutput(sheets,dopt,fmt){
 }
 async function convert(){
   var ps=allPages().filter(function(p){return p.sel;});if(!ps.length)return;
+  if(ps.some(function(p){return !p.scale&&!p.geo;})&&(!Number.isFinite(+$('scale').value)||+$('scale').value<=0)){setStatus($('status'),curLang==='en'?'Enter a positive drawing scale.':'請輸入有效的正數圖面比例。','bad');$('scale').focus();return;}
   busy=true;refreshGo();$('prog').hidden=false;$('prog').value=0;$('sum').hidden=$('layers').hidden=true;
-  var o=opts(),fmt=$('fmt').value,ext={dxf:'.dxf',svg:'.svg',geojson:'.geojson'}[fmt]||'.dxf';
+  var o=opts(),outputMode=$('out').value,globalScale=gScale(),fmt=$('fmt').value,ext={dxf:'.dxf',svg:'.svg',geojson:'.geojson'}[fmt]||'.dxf';
   var mime={dxf:'application/dxf',svg:'image/svg+xml',geojson:'application/geo+json'}[fmt]||'application/octet-stream';
-  var dopt={unit:$('unit').value,layerMode:$('layerMode').value,font:$('font').value,textFactor:+$('tf').value||0.72,ver:$('ver').value,hatch:o.hatch,textFit:$('tfit').checked,layerMap:parseMap(),hiddenLayers:hiddenLayers};
+  var dopt={unit:$('unit').value,layerMode:$('layerMode').value,font:$('font').value,textFactor:+$('tf').value||0.72,ver:$('ver').value,hatch:o.hatch,textFit:$('tfit').checked,layerMap:parseMap(),hiddenLayers:Object.assign(Object.create(null),hiddenLayers)};
   var enc=new TextEncoder(),outFiles=[],sheets=[],nPoly=0,nText=0,layerSet={},failed=[];
   try{
     for(var i=0;i<ps.length;i++){
@@ -2093,10 +2133,10 @@ async function convert(){
       setStatus($('status'),'轉換 '+p.file.name+' 第 '+p.n+' 頁（'+(i+1)+'/'+ps.length+'）…');await tick();
       var d;try{d=await dataOf(p,o);}catch(e){failed.push(p.file.name+' 第 '+p.n+' 頁');continue;}
       updateChip(p);
-      d.polys.forEach(function(q){var k=PDF2DXF.layerOf(q,dopt.layerMode).name;if(!hiddenLayers[k.toUpperCase()]){nPoly++;if(!layerSet[k])layerSet[k]=q;}});
-      if(!hiddenLayers['TEXT']) nText+=d.texts.length;
-      var sh={data:d,scale:p.scale||gScale(),geo:p.geo||null,origin:p.origin||null};
-      if($('out').value==='merge') sheets.push(sh);
+      d.polys.forEach(function(q){var k=PDF2DXF.layerOf(q,dopt.layerMode).name;if(!dopt.hiddenLayers[k.toUpperCase()]){nPoly++;if(!layerSet[k])layerSet[k]=q;}});
+      if(!dopt.hiddenLayers['TEXT']) nText+=d.texts.length;
+      var sh={data:d,scale:p.scale||globalScale,geo:p.geo||null,origin:p.origin||null};
+      if(outputMode==='merge') sheets.push(sh);
       else outFiles.push({name:base(p.file.name)+(p.file.pages.length>1?'_P'+('00'+p.n).slice(-3):'')+ext,data:enc.encode(buildOutput([sh],dopt,fmt))});
       $('prog').value=(i+1)/ps.length;
     }
@@ -2256,9 +2296,9 @@ $('sampleScan').onclick=async function(){
 };
 
 /* ---------- 設定記憶、範本 Preset 與 JSON 匯入／匯出 ---------- */
-var SAVE=['scale','unit','mode','layerMode','fillMode','text','arc','dashm','join','pclip','tfit','straight','photo','font','dpi','minSeg','tf','thr','tol','fmt','out','ver','lmap','calUnit','warpUnit'];
+var SAVE=['scale','unit','mode','layerMode','fillMode','text','arc','dashm','join','pclip','tfit','straight','photo','repair','font','dpi','minSeg','tf','thr','tol','fmt','out','ver','lmap','calUnit','warpUnit'];
 var SKEY='pdf2dxf.settings.v1',PKEY='pdf2dxf.presets.v1';
-var DEFAULTS={scale:'100',unit:'mm',mode:'auto',layerMode:'orig',fillMode:'outline',text:true,arc:true,dashm:true,join:true,pclip:true,tfit:false,straight:false,photo:false,font:'kaiu.ttf',dpi:'200',minSeg:'0',tf:'0.72',thr:'0',tol:'1',fmt:'dxf',out:'separate',ver:'R2010',lmap:'',calUnit:'1000',warpUnit:'1'};
+var DEFAULTS={scale:'100',unit:'mm',mode:'auto',layerMode:'orig',fillMode:'outline',text:true,arc:true,dashm:true,join:true,pclip:true,tfit:false,straight:false,photo:false,repair:false,font:'kaiu.ttf',dpi:'200',minSeg:'0',tf:'0.72',thr:'0',tol:'1',fmt:'dxf',out:'separate',ver:'R2010',lmap:'',calUnit:'1000',warpUnit:'1'};
 var BUILTIN_PRESETS=[
   {id:'_arch',name:'範本：建築平面圖（1:100 mm）',cfg:Object.assign({},DEFAULTS)},
   {id:'_twd97',name:'範本：測量套繪（TWD97 公尺）',cfg:Object.assign({},DEFAULTS,{scale:'500',unit:'m',font:'msjh.ttc'})},
@@ -2267,7 +2307,7 @@ var BUILTIN_PRESETS=[
 ];
 function getSettingsObj(){var o={};SAVE.forEach(function(id){var el=$(id);if(el)o[id]=el.type==='checkbox'?el.checked:el.value;});return o;}
 function applySettingsObj(o){
-  if(!o)return;
+  if(!o||typeof o!=='object'||Array.isArray(o))throw new Error('Invalid settings');
   if(!('fillMode' in o)&&('fill' in o||'hatch' in o)){o.fillMode=o.fill===false?'none':(o.hatch?'hatch':'outline');}
   SAVE.forEach(function(id){
     var el=$(id);if(!el||!(id in o))return;
@@ -2363,7 +2403,7 @@ $('selAll').onclick=function(){allPages().forEach(function(p){p.sel=true;});rend
 $('selNone').onclick=function(){allPages().forEach(function(p){p.sel=false;});renderList();};
 $('clear').onclick=function(){
   files.forEach(function(f){try{if(f.doc)f.doc.destroy();}catch(e){}if(f.blobUrl)URL.revokeObjectURL(f.blobUrl);});
-  files=[];cur=null;lastLayerData=null;hiddenLayers={};endTools();
+  files=[];cur=null;lastLayerData=null;hiddenLayers={};endTools();syncOptionStates();
   $('warpBtn').disabled=true;$('sheet').hidden=true;$('empty').hidden=false;$('coordHud').hidden=true;
   $('layerMgr').hidden=true;$('layerMgrBtn').classList.remove('on');$('layerMgrBtn').setAttribute('aria-pressed','false');
   $('pvTitle').textContent=(I18N[curLang]||I18N['zh-Hant']).pvTitle;
@@ -2375,7 +2415,7 @@ $('mode').onchange=function(){syncOptionStates();allPages().forEach(updateChip);
 $('fmt').onchange=syncOptionStates;$('out').onchange=updateDlNote;$('text').addEventListener('change',syncOptionStates);
 $('layerMode').onchange=function(){hiddenLayers={};refreshLayerManager();if(viewMode!=='src')drawOverlay();};
 $('pclip').addEventListener('change',function(){if(cur&&!cur.isImg)vecOf(cur);});
-['fillMode','text','photo','arc','dashm','join','pclip','straight','dpi','minSeg','thr','tol'].forEach(function(id){
+['fillMode','text','photo','repair','arc','dashm','join','pclip','straight','dpi','minSeg','thr','tol'].forEach(function(id){
   $(id).addEventListener('change',function(){lastLayerData=null;if(viewMode!=='src')drawOverlay();});
 });
 $('lmap').addEventListener('change',function(){refreshLayerManager();if(viewMode!=='src')drawOverlay();});

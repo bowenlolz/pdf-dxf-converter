@@ -45,6 +45,16 @@ var quad=[100,100,300,100,300,300,100,300],S=function(a){return {pts:a,closed:fa
 var pk=PDF2DXF.pickImageTrace([S([120,150,280,150]),S([50,50,90,50]),S([120,200.5,280,200.5]),S([90,250,200,250])],[{pts:[0,200,400,200],closed:false,kind:'S',color:0,w:0}],[quad],1.5);
 check('mixed page keeps only image-area traces not on vector lines',pk.length===1&&pk[0].pts[1]===150);
 `,ctx);
+vm.runInContext(`
+var W2=200,H2=140,g2=new Uint8Array(W2*H2).fill(255);
+function d2(x,y){for(var dy=-1;dy<=1;dy++)for(var dx=-1;dx<=1;dx++)g2[(Math.round(y)+dy)*W2+Math.round(x)+dx]=0;}
+for(var t=0;t<6.2832;t+=0.004)d2(100+40*Math.cos(t),70+40*Math.sin(t));
+for(var i=10;i<=190;i++)d2(i,70);
+var cc=PDF2DXF.traceBitmap(g2,W2,H2,{threshold:128,tol:1,circles:true}).polys,ccs=cc.filter(p=>p.circle);
+check('circle crossed by a line is still recovered as a circle',ccs.length===1&&Math.abs(ccs[0].circle[2]-40)<1.5&&cc.filter(p=>!p.circle).length>=3);
+var sq=[{pts:[10,10.4,60,10],closed:false,kind:'SCAN',color:0,w:0},{pts:[30,30,40,30,40,40,30,40],closed:true,kind:'SCAN',color:0,w:0,circle:[35,35,7]}];
+var stq=PDF2DXF.straighten(sq,1.5,3);check('straighten keeps detected circles',stq[1].circle&&stq[1].circle[2]===7&&stq[0].pts[1]===stq[0].pts[3]);
+`,ctx);
 new vm.Script(scripts.at(-1).at(2));
 console.log('PASS UI script syntax');
 

@@ -323,6 +323,7 @@ footer a:hover{text-decoration:underline}
         <label class="chk"><input type="checkbox" id="straight"><span data-i18n="optStraight">掃描線條拉正（近似水平、垂直的線對齊）</span></label>
         <label class="chk"><input type="checkbox" id="photo"><span data-i18n="optPhoto">照片模式：翻拍圖片有陰影或光線不均時勾選</span></label>
         <label class="chk"><input type="checkbox" id="repair"><span data-i18n="optRepair">修補 1 像素斷線（可能連接原本分開的線）</span></label>
+        <label class="chk"><input type="checkbox" id="scirc" checked><span data-i18n="optScirc">辨識圓形，輸出為 CIRCLE（人孔、圓管、圖例）</span></label>
         <div class="row">
           <label><span data-i18n="dpiLabel">掃描描線解析度</span>
             <select id="dpi"><option value="150">150 dpi（快）</option><option value="200" selected>200 dpi</option><option value="300">300 dpi（細）</option></select>
@@ -331,6 +332,15 @@ footer a:hover{text-decoration:underline}
             <input type="number" id="minSeg" value="0" min="0" max="80" step="1">
           </label>
         </div>
+        <div class="row">
+          <label><span data-i18n="gapLabel">斷線接合距離（像素）</span>
+            <input type="number" id="gap" value="0" min="0" max="60" step="1">
+          </label>
+          <label><span data-i18n="gapAngLabel">接合容許角度（度）</span>
+            <input type="number" id="gapAng" value="20" min="5" max="45" step="1">
+          </label>
+        </div>
+        <p class="hint" data-i18n="gapHint">填 0 不接合。只接「兩端互相對準」的缺口，接合處在預覽以紅圈標示；虛線、剖面線不會接。描線的端點會比原線短約半個線寬，設定值請比目測的缺口再大幾個像素；門窗開口比接合距離大就不受影響。</p>
       </div>
 
       <details>
@@ -365,6 +375,7 @@ S_FF0000_W025=給水管,1
           <select id="epsg"><option value="">不指定</option><option value="3826">EPSG:3826　TWD97 TM2 121（臺灣本島）</option><option value="3825">EPSG:3825　TWD97 TM2 119（澎金馬）</option><option value="3828">EPSG:3828　TWD67 TM2 121</option><option value="4326">EPSG:4326　WGS84 經緯度</option></select>
         </label>
       </div>
+      <label class="chk" id="wgsWrap" hidden><input type="checkbox" id="wgs" checked><span data-i18n="optWgs">輸出時換算成 WGS84 經緯度（QGIS、Google Earth 可直接開啟）</span></label>
       <label><span data-i18n="outLabel">多頁輸出方式</span>
         <select id="out"><option value="separate">每頁一個檔案</option><option value="merge">全部頁面合併在同一個檔案</option></select>
       </label>
@@ -516,7 +527,7 @@ S_FF0000_W025=給水管,1
 </main>
 
 <footer>
-  <span>PDF → DXF Engineering Converter <strong>v2.6</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
+  <span>PDF → DXF Engineering Converter <strong>v2.7</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
   <span>
     <a href="https://github.com/bowenlolz/pdf-dxf-converter" target="_blank" rel="noopener">GitHub</a> ·
     <a href="https://github.com/bowenlolz/pdf-dxf-converter/issues" target="_blank" rel="noopener" data-i18n="footIssue">問題回報</a>
@@ -1182,10 +1193,16 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
         if (m > 0) totLen += Math.hypot(sp[m][0] - sp[m - 1][0], sp[m][1] - sp[m - 1][1]);
       }
       if (minLen > 0 && totLen < minLen) continue;
-      if (closed && flat.length >= 8) { flat.splice(-2); out.push({ pts: flat, closed: true }); }
+      if (closed && flat.length >= 8) {
+        flat.splice(-2); var oq = { pts: flat, closed: true };
+        if (opt.circles) { var dn = []; for (m = 0; m < pts.length - 1; m++) dn.push(pts[m][0], pts[m][1]); var fc = fitCircle(dn, true); if (fc) oq.circle = fc; }
+        out.push(oq);
+      }
       else if (!closed && flat.length >= 4) out.push({ pts: flat, closed: false });
     }
-    return { polys: out, threshold: thr, auto: auto };
+    var bridges = [];
+    if (opt.gap > 0) { var bg = bridgeGaps(out, opt.gap, opt.gapAngle, function (px, py) { px = Math.floor(px); py = Math.floor(py); return px >= 0 && py >= 0 && px < w && py < h && gray[py * w + px] <= thr; }); out = bg.polys; bridges = bg.bridges; }
+    return { polys: out, threshold: thr, auto: auto, bridges: bridges };
   }
 
   function simplify(pts, tol) { // Douglas-Peucker（非遞迴）
@@ -1492,13 +1509,152 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     return '<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + num(mnx - pad) + ' ' + num(mny - pad) + ' ' + num(vw) + ' ' + num(vh) + '" width="' + num(vw) + '" height="' + num(vh) + '">\n' + body + '\n</svg>\n';
   }
 
+
+  // 智慧斷線接合：兩個端點距離在 maxGap 內、方向互相對準才接；短線段（虛線、剖面線）不接
+  function bridgeGaps(polys, maxGap, angDeg, ink) {
+    var cosT = Math.cos((angDeg || 20) * Math.PI / 180), ends = [], bridges = [], cell = Math.max(maxGap, 1), grid = new Map();
+    function endOf(i, e) {
+      var a = polys[i].pts, n = a.length / 2, x = e ? a[2 * n - 2] : a[0], y = e ? a[2 * n - 1] : a[1], dx = 0, dy = 0, L = 0, j, d;
+      for (j = 1; j < n; j++) L += Math.hypot(a[2 * j] - a[2 * j - 2], a[2 * j + 1] - a[2 * j - 1]);
+      for (j = 1; j < n; j++) {
+        var q = e ? n - 1 - j : j; dx = x - a[2 * q]; dy = y - a[2 * q + 1]; d = Math.hypot(dx, dy);
+        if (d >= 3) break;
+      }
+      d = Math.hypot(dx, dy); if (d < 1e-9) return null;
+      return { i: i, e: e, x: x, y: y, dx: dx / d, dy: dy / d, L: L };
+    }
+    for (var i = 0; i < polys.length; i++) {
+      if (polys[i].closed || polys[i].circle || polys[i].pts.length < 4) continue;
+      for (var e = 0; e < 2; e++) {
+        var en = endOf(i, e); if (!en) continue;
+        en.id = ends.length; ends.push(en);
+        var key = Math.floor(en.x / cell) + ',' + Math.floor(en.y / cell), g = grid.get(key);
+        if (!g) grid.set(key, g = []); g.push(en);
+      }
+    }
+    var cand = [];
+    ends.forEach(function (a) {
+      var gx = Math.floor(a.x / cell), gy = Math.floor(a.y / cell);
+      for (var ix = gx - 1; ix <= gx + 1; ix++) for (var iy = gy - 1; iy <= gy + 1; iy++) {
+        var g = grid.get(ix + ',' + iy); if (!g) continue;
+        for (var m = 0; m < g.length; m++) {
+          var b = g[m]; if (b.id <= a.id) continue;
+          var vx = b.x - a.x, vy = b.y - a.y, d = Math.hypot(vx, vy);
+          if (d > maxGap || d < 1e-6) continue;
+          if (a.dx * b.dx + a.dy * b.dy > -cosT) continue;              // 兩端要大致相向
+          if (d > 1.5 && ((a.dx * vx + a.dy * vy) / d < cosT || -(b.dx * vx + b.dy * vy) / d < cosT)) continue; // 缺口要在延伸線上
+          if (Math.min(a.L, b.L) < 3 * d) continue;                      // 線段比缺口短太多：虛線、剖面線
+          if (a.i === b.i && a.L < 6 * d) continue;
+          if (ink && ink(a.x + vx * 0.25, a.y + vy * 0.25) && ink(a.x + vx * 0.5, a.y + vy * 0.5) && ink(a.x + vx * 0.75, a.y + vy * 0.75)) continue; // 中間本來就有墨：是交叉點，不是斷線
+          cand.push([d, a, b]);
+        }
+      }
+    });
+    cand.sort(function (p, q) { return p[0] - q[0]; });
+    var link = new Int32Array(ends.length).fill(-1), endId = {}, gapsAt = {};
+    ends.forEach(function (en) { endId[en.i * 2 + en.e] = en.id; });
+    cand.forEach(function (c) { (gapsAt[c[1].id] || (gapsAt[c[1].id] = [])).push(c[0]); (gapsAt[c[2].id] || (gapsAt[c[2].id] = [])).push(c[0]); });
+    function dashLike(en, d) { // 這段線的另一端也有差不多大的缺口，而且線不長：是虛線的一節
+      if (en.L >= 15 * d) return false;
+      var g = gapsAt[endId[en.i * 2 + (1 - en.e)]]; if (!g) return false;
+      for (var q = 0; q < g.length; q++) if (g[q] >= 0.6 * d && g[q] <= 1.6 * d) return true;
+      return false;
+    }
+    cand.forEach(function (c) {
+      var a = c[1], b = c[2]; if (link[a.id] >= 0 || link[b.id] >= 0) return;
+      if (dashLike(a, c[0]) || dashLike(b, c[0])) return;
+      link[a.id] = b.id; link[b.id] = a.id; bridges.push([(a.x + b.x) / 2, (a.y + b.y) / 2, c[0]]);
+    });
+    if (!bridges.length) return { polys: polys, bridges: bridges };
+    function lk(i, e) { var id = endId[i * 2 + e]; return id === undefined || link[id] < 0 ? null : ends[link[id]]; }
+    var used = new Uint8Array(polys.length), out = [];
+    for (i = 0; i < polys.length; i++) {
+      if (used[i]) continue;
+      var p = polys[i];
+      if (p.closed || p.circle || (!lk(i, 0) && !lk(i, 1))) { used[i] = 1; out.push(p); continue; }
+      var ci = i, ce = 0, guard = 0, loop = false;                       // 往回找這一串的起點
+      while (guard++ < polys.length + 2) { var pv = lk(ci, ce); if (!pv) break; ci = pv.i; ce = 1 - pv.e; if (ci === i && ce === 0) { loop = true; break; } }
+      var pts = [], si = ci, se = ce; guard = 0;
+      while (guard++ < polys.length + 2) {
+        used[si] = 1;
+        var a2 = polys[si].pts, n2 = a2.length / 2, k2;
+        if (se === 0) for (k2 = 0; k2 < n2; k2++) pts.push(a2[2 * k2], a2[2 * k2 + 1]);
+        else for (k2 = n2 - 1; k2 >= 0; k2--) pts.push(a2[2 * k2], a2[2 * k2 + 1]);
+        var nx = lk(si, 1 - se); if (!nx || used[nx.i]) break;
+        si = nx.i; se = nx.e;
+      }
+      out.push({ pts: pts, closed: loop && pts.length >= 6 });
+    }
+    return { polys: out, bridges: bridges };
+  }
+  // 封閉路徑上的點若都落在同一個圓上回傳 [cx,cy,r]。dense：a 是描線的逐像素路徑；否則是折線頂點（會補各邊中點）
+  function fitCircle(a, dense) {
+    var n = a.length / 2; if (n < (dense ? 16 : 10)) return null;
+    var X = [], Y = [], i, per = 0;
+    for (i = 0; i < n; i++) {
+      var j = (i + 1) % n; X.push(a[2 * i]); Y.push(a[2 * i + 1]); if (!dense) { X.push((a[2 * i] + a[2 * j]) / 2); Y.push((a[2 * i + 1] + a[2 * j + 1]) / 2); }
+      per += Math.hypot(a[2 * j] - a[2 * i], a[2 * j + 1] - a[2 * i + 1]);
+    }
+    var m = X.length, mx = 0, my = 0;
+    for (i = 0; i < m; i++) { mx += X[i]; my += Y[i]; } mx /= m; my /= m;
+    var suu = 0, suv = 0, svv = 0, suuu = 0, svvv = 0, suvv = 0, svuu = 0;
+    for (i = 0; i < m; i++) { var u = X[i] - mx, v = Y[i] - my; suu += u * u; suv += u * v; svv += v * v; suuu += u * u * u; svvv += v * v * v; suvv += u * v * v; svuu += v * u * u; }
+    var det = suu * svv - suv * suv; if (Math.abs(det) < 1e-9) return null;
+    var uc = ((suuu + suvv) * svv - (svvv + svuu) * suv) / (2 * det), vc = ((svvv + svuu) * suu - (suuu + suvv) * suv) / (2 * det);
+    var r = Math.sqrt(uc * uc + vc * vc + (suu + svv) / m), cx = mx + uc, cy = my + vc;
+    if (!(r >= (dense ? 6 : 3))) return null; // 半徑不到 6 像素時，文字裡的「口」和圓分不出來，不辨識
+    var tol = dense ? Math.max(0.9, 0.02 * r) : Math.max(1.2, 0.035 * r), ang = [];
+    for (i = 0; i < m; i++) { if (Math.abs(Math.hypot(X[i] - cx, Y[i] - cy) - r) > tol) return null; ang.push(Math.atan2(Y[i] - cy, X[i] - cx)); }
+    if (dense) { // 逐像素路徑有階梯，周長不準；改看是否剛好繞圓心一圈
+      var wind = 0; for (i = 0; i < m; i++) { var da = ang[(i + 1) % m] - ang[i]; if (da > Math.PI) da -= 2 * Math.PI; else if (da < -Math.PI) da += 2 * Math.PI; wind += da; }
+      if (Math.abs(Math.abs(wind) - 2 * Math.PI) > 0.2) return null;
+    } else if (Math.abs(per - 2 * Math.PI * r) > 0.08 * 2 * Math.PI * r) return null;
+    ang.sort(function (p, q) { return p - q; });
+    var gap = ang[0] + 2 * Math.PI - ang[m - 1];
+    for (i = 1; i < m; i++) gap = Math.max(gap, ang[i] - ang[i - 1]);
+    return gap > Math.PI / 3 ? null : [cx, cy, r];
+  }
+  // TWD97／TWD67 二度分帶（公尺）→ WGS84 經緯度。TWD97 視同 WGS84；TWD67 先用參數式換成 TWD97（與七參數轉換相差約 1～3 m）
+  function toWgs84(E, N, epsg) {
+    epsg = +epsg;
+    if (epsg === 3828 || epsg === 3827) { var A = 0.00001549, B = 0.000006521, e0 = E, n0 = N; E = e0 + 807.8 + A * e0 + B * n0; N = n0 - 248.6 + A * n0 + B * e0; }
+    var lon0 = ((epsg === 3825 || epsg === 3827) ? 119 : 121) * Math.PI / 180, a = 6378137, f = 1 / 298.257222101, k0 = 0.9999;
+    var e2 = f * (2 - f), ep2 = e2 / (1 - e2), M = N / k0, mu = M / (a * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 * e2 * e2 / 256));
+    var e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+    var p1 = mu + (3 * e1 / 2 - 27 * e1 * e1 * e1 / 32) * Math.sin(2 * mu) + (21 * e1 * e1 / 16 - 55 * e1 * e1 * e1 * e1 / 32) * Math.sin(4 * mu) + (151 * e1 * e1 * e1 / 96) * Math.sin(6 * mu) + (1097 * e1 * e1 * e1 * e1 / 512) * Math.sin(8 * mu);
+    var sn = Math.sin(p1), cs = Math.cos(p1), tn = sn / cs, C1 = ep2 * cs * cs, T1 = tn * tn, N1 = a / Math.sqrt(1 - e2 * sn * sn), R1 = a * (1 - e2) / Math.pow(1 - e2 * sn * sn, 1.5), D = (E - 250000) / (N1 * k0);
+    var lat = p1 - (N1 * tn / R1) * (D * D / 2 - (5 + 3 * T1 + 10 * C1 - 4 * C1 * C1 - 9 * ep2) * Math.pow(D, 4) / 24 + (61 + 90 * T1 + 298 * C1 + 45 * T1 * T1 - 252 * ep2 - 3 * C1 * C1) * Math.pow(D, 6) / 720);
+    var lon = lon0 + (D - (1 + 2 * T1 + C1) * Math.pow(D, 3) / 6 + (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * ep2 + 24 * T1 * T1) * Math.pow(D, 5) / 120) / cs;
+    return [lon * 180 / Math.PI, lat * 180 / Math.PI];
+  }
+  var TM_EPSG = { 3825: 1, 3826: 1, 3827: 1, 3828: 1 };
+  // GeoJSON 輸出前檢查：有指定座標系統時，圖面必須已定位，且座標要落在該系統的合理範圍。回傳錯誤訊息或 ''
+  function geoCheck(sheets, opt) {
+    var epsg = +opt.epsg; if (!epsg) return '';
+    var um = { mm: 0.001, cm: 0.01, m: 1 }[opt.unit] || 1, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (var s = 0; s < sheets.length; s++) {
+      var d = sheets[s].data, xf = sheetXform(sheets[s], opt.unit, 0);
+      if (!xf.isGeo) return '這一頁還沒有做「座標定位」，圖面座標不是 EPSG:' + epsg + ' 的座標。請先定位，或把座標系統改成「不指定」。';
+      [[0, 0], [d.w, 0], [0, d.h], [d.w, d.h]].forEach(function (c) {
+        var x = xf.ox + xf.a * c[0] - xf.b * c[1], y = xf.oy + xf.b * c[0] + xf.a * c[1];
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      });
+    }
+    if (![x0, y0, x1, y1].every(isFinite)) return '座標計算結果不是有效數字，請重新做座標定位。';
+    if (epsg === 4326) return (x0 < -180 || x1 > 180 || y0 < -90 || y1 > 90) ? '座標超出經緯度範圍（經度 ' + x0.toFixed(4) + '～' + x1.toFixed(4) + '、緯度 ' + y0.toFixed(4) + '～' + y1.toFixed(4) + '）。定位點請輸入「經度, 緯度」，或改選 TWD97／TWD67。' : '';
+    if (TM_EPSG[epsg]) {
+      if (opt.unit !== 'm') return 'EPSG:' + epsg + ' 的座標單位是公尺，請把「繪圖單位」改成 m 再輸出。';
+      if (x0 < 0 || x1 > 500000 || y0 < 2300000 || y1 > 3000000) return '座標不在 EPSG:' + epsg + ' 的臺灣範圍內（E ' + Math.round(x0) + '～' + Math.round(x1) + '、N ' + Math.round(y0) + '～' + Math.round(y1) + '）。請檢查定位點的 E、N 是否對調或打錯。';
+    }
+    return '';
+  }
   function buildGeoJson(sheets, opt, tpl) {
     var map = opt.layerMap || {}, hid = opt.hiddenLayers || {}, acip = tpl && tpl.aci ? tpl.aci : null;
-    var features = [], offX = 0, anyGeo = false, tf = opt.textFactor || 0.72;
+    var features = [], offX = 0, anyGeo = false, tf = opt.textFactor || 0.72, wgs = !!(opt.wgs && TM_EPSG[+opt.epsg]);
     for (var s = 0; s < sheets.length; s++) {
       var d = sheets[s].data, xf = sheetXform(sheets[s], opt.unit, offX), k = xf.k;
       if (xf.isGeo) anyGeo = true;
-      function TP(x, y) { return [+((xf.ox + xf.a * x - xf.b * y).toFixed(6)), +((xf.oy + xf.b * x + xf.a * y).toFixed(6))]; }
+      function TP(x, y) { var X = xf.ox + xf.a * x - xf.b * y, Y = xf.oy + xf.b * x + xf.a * y; if (wgs) { var ll = toWgs84(X, Y, opt.epsg); return [+ll[0].toFixed(8), +ll[1].toFixed(8)]; } return [+X.toFixed(6), +Y.toFixed(6)]; }
       for (var i = 0; i < d.polys.length; i++) {
         var p = d.polys[i], raw = layerOf(p, opt.layerMode), rk = raw.name.toUpperCase();
         if (hid[rk]) continue;
@@ -1532,16 +1688,16 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       if (!xf.isGeo) offX += d.w * k * 1.1;
     }
     var gj = { type: 'FeatureCollection' };
-    if (opt.epsg) gj.crs = { type: 'name', properties: { name: 'urn:ogc:def:crs:EPSG::' + opt.epsg } };
-    gj.metadata = { generator: 'pdf-dxf-converter', unit: opt.unit, georeferenced: anyGeo, epsg: opt.epsg || null }; gj.features = features;
+    if (opt.epsg && !wgs && +opt.epsg !== 4326) gj.crs = { type: 'name', properties: { name: 'urn:ogc:def:crs:EPSG::' + opt.epsg } };
+    gj.metadata = { generator: 'pdf-dxf-converter', unit: opt.unit, georeferenced: anyGeo, epsg: wgs ? 4326 : (opt.epsg || null), sourceEpsg: opt.epsg || null }; gj.features = features;
     return JSON.stringify(gj, null, 2);
   }
 
-  root.PDF2DXF = { fitGeo: fitGeo, sheetXform: sheetXform, rotateData: rotateData, binarize: binarize, straighten: straighten, adaptive: adaptive, joinPolys: joinPolys, clipData: clipData, layerOf: layerOf, mergeDashes: mergeDashes, extractVector: extractVector, traceBitmap: traceBitmap, buildDxf: buildDxf, buildSvg: buildSvg, buildGeoJson: buildGeoJson, zip: zip, PT_MM: PT_MM, otsu: otsu, aci: aci };
+  root.PDF2DXF = { bridgeGaps: bridgeGaps, fitCircle: fitCircle, toWgs84: toWgs84, geoCheck: geoCheck, fitGeo: fitGeo, sheetXform: sheetXform, rotateData: rotateData, binarize: binarize, straighten: straighten, adaptive: adaptive, joinPolys: joinPolys, clipData: clipData, layerOf: layerOf, mergeDashes: mergeDashes, extractVector: extractVector, traceBitmap: traceBitmap, buildDxf: buildDxf, buildSvg: buildSvg, buildGeoJson: buildGeoJson, zip: zip, PT_MM: PT_MM, otsu: otsu, aci: aci };
   if (typeof WorkerGlobalScope !== 'undefined' && root instanceof WorkerGlobalScope) { // 背景執行掃描描線
     root.onmessage = function (ev) {
       var m = ev.data, g = m.gray;
-      try { if (m.photo) g = adaptive(g, m.w, m.h); var r = traceBitmap(g, m.w, m.h, m.opt); root.postMessage({ id: m.id, polys: r.polys, threshold: r.threshold, auto: r.auto }); }
+      try { if (m.photo) g = adaptive(g, m.w, m.h); var r = traceBitmap(g, m.w, m.h, m.opt); root.postMessage({ id: m.id, polys: r.polys, threshold: r.threshold, auto: r.auto, bridges: r.bridges }); }
       catch (e) { root.postMessage({ id: m.id, error: String(e && e.message || e) }); }
     };
   }
@@ -1571,7 +1727,7 @@ var I18N={
     optText:'文字轉為可編輯的 CAD 文字',optTfit:'文字寬度對齊原圖',optArc:'圓與圓弧轉為真正的圓弧物件',
     optDashm:'共線的短線段合併為一條虛線',optJoin:'相接的線段接成聚合線，並刪除重複線',optPclip:'依 PDF 的裁切範圍與頁面邊界裁掉看不到的線',
     scanGroupTitle:'掃描圖／圖片描線選項',optStraight:'掃描線條拉正（近似水平、垂直的線對齊）',optPhoto:'照片模式：翻拍圖片有陰影或光線不均時勾選',optRepair:'修補 1 像素斷線（可能連接原本分開的線）',
-    dpiLabel:'掃描描線解析度',minSegLabel:'忽略短碎線（像素）',advTitle:'進階參數與圖層對應表',
+    dpiLabel:'掃描描線解析度',minSegLabel:'忽略短碎線（像素）',optScirc:'辨識圓形，輸出為 CIRCLE（人孔、圓管、圖例）',gapLabel:'斷線接合距離（像素）',gapAngLabel:'接合容許角度（度）',gapHint:'填 0 不接合。只接「兩端互相對準」的缺口，接合處在預覽以紅圈標示；虛線、剖面線不會接。描線的端點會比原線短約半個線寬，設定值請比目測的缺口再大幾個像素；門窗開口比接合距離大就不受影響。',advTitle:'進階參數與圖層對應表',
     tfLabel:'文字高度係數',thrLabel:'掃描黑白門檻（0 自動）',tolLabel:'描線簡化容差（像素）',
     tfHint:'文字高度係數：CAD 字高約為 PDF 字級的 0.72 倍。調門檻時可在預覽區切「二值化」即時核對。',
     lmapLabel:'圖層對應表（每行一筆：轉出的圖層名稱=新名稱,顏色號）',
@@ -1605,7 +1761,7 @@ var I18N={
     optText:'Convert text to editable CAD TEXT',optTfit:'Fit text width to original',optArc:'Reconstruct true CIRCLE / ARC entities',
     optDashm:'Merge collinear short dashes into dashed lines',optJoin:'Join connected segments into polylines & deduplicate',optPclip:'Clip geometry to PDF clip boxes & page bounds',
     scanGroupTitle:'Scan / Image Tracing Options',optStraight:'Orthogonal straighten (snap near H/V lines)',optPhoto:'Photo mode (adaptive threshold for uneven lighting)',optRepair:'Repair 1-pixel gaps (may join separate lines)',
-    dpiLabel:'Scan Trace DPI',minSegLabel:'Min Stroke Length (px)',advTitle:'Advanced Parameters & Layer Mapping',
+    dpiLabel:'Scan Trace DPI',minSegLabel:'Min Stroke Length (px)',optScirc:'Detect circles and export as CIRCLE',gapLabel:'Gap bridging distance (px)',gapAngLabel:'Bridging angle tolerance (deg)',gapHint:'0 turns it off. Only gaps whose two ends point at each other are bridged; bridges are marked with red rings in the preview. Dashed lines and hatching are left alone. Traced ends are about half a line width shorter than the ink, so set the distance a few pixels larger than the visible gap.',advTitle:'Advanced Parameters & Layer Mapping',
     tfLabel:'Text Height Factor',thrLabel:'Binarize Threshold (0=Auto)',tolLabel:'Simplify Tolerance (px)',
     tfHint:'Text height factor defaults to 0.72× PDF size. Switch preview to "Binarize" to tune threshold visually.',
     lmapLabel:'Layer Mapping (one per line: SourceLayer=NewName,ACI)',
@@ -1698,7 +1854,7 @@ function allPages(){var a=[];files.forEach(function(f){f.pages.forEach(function(
 function opts(){
   var fm=$('fillMode').value;
   return {
-    mode:$('mode').value,dpi:+$('dpi').value,thr:+$('thr').value||0,tol:+$('tol').value||1,minSeg:+$('minSeg').value||0,
+    mode:$('mode').value,dpi:+$('dpi').value,thr:+$('thr').value||0,tol:+$('tol').value||1,minSeg:+$('minSeg').value||0,gap:Math.max(0,Math.min(60,+$('gap').value||0)),gapAng:Math.max(5,Math.min(45,+$('gapAng').value||20)),scirc:$('scirc').checked,
     text:$('text').checked,white:$('white').checked,fill:fm!=='none',hatch:fm==='hatch',photo:$('photo').checked,repair:$('repair').checked,
     arc:$('arc').checked,dashm:$('dashm').checked,join:$('join').checked,pclip:$('pclip').checked,straight:$('straight').checked
   };
@@ -1728,8 +1884,8 @@ var hosted=!!(window.claude&&typeof window.claude.use==='function');
 var dlP=hosted?window.claude.use('downloads').catch(function(){return null;}):Promise.resolve(null);
 function updateDlNote(){
   var fmt=$('fmt').value.toUpperCase(),out=$('out').value;
-  $('geoWarning').hidden=fmt!=='GEOJSON';$('epsgWrap').hidden=fmt!=='GEOJSON';
-  $('geoWarning').textContent=curLang==='en'?'GeoJSON uses drawing coordinates, not WGS84 longitude/latitude. Set the correct CRS in GIS before use.':($('epsg').value?'GeoJSON 會標示 EPSG:'+$('epsg').value+'。請確認已用「座標定位」把圖面定到該座標系統、繪圖單位為公尺，否則位置不會正確。':'GeoJSON 採圖面座標，非 WGS84 經緯度。請在上方選擇座標系統，或在 GIS 內自行指定。');
+  $('geoWarning').hidden=fmt!=='GEOJSON';$('epsgWrap').hidden=fmt!=='GEOJSON';var ev=$('epsg').value,tm=/^382[5-8]$/.test(ev);$('wgsWrap').hidden=fmt!=='GEOJSON'||!tm;
+  $('geoWarning').textContent=curLang==='en'?'GeoJSON uses drawing coordinates, not WGS84 longitude/latitude. Set the correct CRS in GIS before use.':(ev?(tm&&$('wgs').checked?'會把 EPSG:'+ev+' 座標換算成 WGS84 經緯度輸出'+(ev==='3828'?'（TWD67 為參數式換算，誤差可達數公尺）':'')+'。':'GeoJSON 會標示 EPSG:'+ev+'。')+'輸出前會檢查：圖面要先做「座標定位」、繪圖單位為公尺、座標要落在合理範圍，不符合的頁面不會輸出。':'GeoJSON 採圖面座標，非 WGS84 經緯度。請在上方選擇座標系統，或在 GIS 內自行指定。');
   if(hosted){$('dlNote').textContent='下載：此檢視環境只支援存出 ZIP，轉出的 '+fmt+' 檔會包在 ZIP 內，解壓後即可開啟。';return;}
   if(out==='merge') $('dlNote').textContent='下載：所有勾選頁面將合併存成單一 '+fmt+' 檔。';
   else $('dlNote').textContent='下載：單頁輸出直接存成 '+fmt+' 檔，多頁會自動打包成一個 ZIP。';
@@ -1826,6 +1982,17 @@ async function vecOf(p){
 }
 function kindOf(p){if(!p)return 'vector';if(p.isImg)return 'scan';var m=$('mode').value;return m==='auto'?(p.auto||'vector'):m;}
 
+function edgeFill(ctx,w,h){ // 旋轉後空出來的角落填成紙張底色（取四邊像素的中位數），避免原圖邊緣變成一條線
+  try{
+    var v=[],st=Math.max(1,Math.floor(Math.max(w,h)/400)),i,d;
+    d=ctx.getImageData(0,0,w,1).data;for(i=0;i<w;i+=st)v.push((d[i*4]*77+d[i*4+1]*150+d[i*4+2]*29)>>8);
+    d=ctx.getImageData(0,h-1,w,1).data;for(i=0;i<w;i+=st)v.push((d[i*4]*77+d[i*4+1]*150+d[i*4+2]*29)>>8);
+    d=ctx.getImageData(0,0,1,h).data;for(i=0;i<h;i+=st)v.push((d[i*4]*77+d[i*4+1]*150+d[i*4+2]*29)>>8);
+    d=ctx.getImageData(w-1,0,1,h).data;for(i=0;i<h;i+=st)v.push((d[i*4]*77+d[i*4+1]*150+d[i*4+2]*29)>>8);
+    v.sort(function(a,b){return a-b;});var m=v[v.length>>1];
+    return m>=140?'rgb('+m+','+m+','+m+')':'#fff';
+  }catch(e){return '#fff';}
+}
 async function renderPageCanvas(p,scaleFactor){
   var deg=pageDeg(p),bw=p.baseW*scaleFactor,bh=p.baseH*scaleFactor;
   var srcC=document.createElement('canvas');
@@ -1837,7 +2004,7 @@ async function renderPageCanvas(p,scaleFactor){
   if(d<1e-6||Math.abs(d-360)<1e-6) return srcC;
   var dm=rotDims(srcC.width,srcC.height,d),outC=document.createElement('canvas');
   outC.width=Math.max(1,Math.round(dm[0]));outC.height=Math.max(1,Math.round(dm[1]));
-  var octx=outC.getContext('2d',{willReadFrequently:true});octx.fillStyle='#fff';octx.fillRect(0,0,outC.width,outC.height);
+  var octx=outC.getContext('2d',{willReadFrequently:true});octx.fillStyle=edgeFill(sctx,srcC.width,srcC.height);octx.fillRect(0,0,outC.width,outC.height);
   octx.translate(outC.width/2,outC.height/2);octx.rotate(d*Math.PI/180);octx.drawImage(srcC,-srcC.width/2,-srcC.height/2);
   srcC.width=srcC.height=0;
   return outC;
@@ -1863,12 +2030,14 @@ function scanNotes(p,polys){ // 掃描描線的提醒：淡線、縮圖、傾斜
   else if(s.auto&&s.auto.suggest)out+='可能有較淡的線條未描出：建議勾選「照片模式」，或把「掃描黑白門檻」調到 '+s.auto.suggest+' 左右，再用「二值化」檢視核對。';
   else if(s.auto&&s.auto.uneven)out+='背景明暗不均（陰影或翻拍），建議勾選「照片模式」再核對。';
   if(s.down)out+='圖面超過 1,600 萬像素，已縮小為 '+Math.round(s.down*100)+'% 處理，細線可能變淡。';
+  if(s.bridges&&s.bridges.length)out+='已接合 '+s.bridges.length+' 處斷線（紅圈標示）。';
+  if(s.edgeCut)out+='已移除 '+s.edgeCut+' 條旋轉邊緣雜線。';
   var a=skewOf(polys);
   if(a!==null&&Math.abs(a)>=0.3)out+='圖面傾斜約 '+a.toFixed(2)+'°，可在「旋轉／糾偏」按「自動偵測傾角」校正。';
   return out;
 }
 async function scanOf(p,o){
-  var deg=pageDeg(p),key=o.dpi+'/'+o.thr+'/'+o.tol+'/'+o.photo+'/'+o.repair+'/'+o.minSeg+'/'+deg.toFixed(2);
+  var deg=pageDeg(p),key=o.dpi+'/'+o.thr+'/'+o.tol+'/'+o.photo+'/'+o.repair+'/'+o.minSeg+'/'+o.gap+'/'+o.gapAng+'/'+o.scirc+'/'+deg.toFixed(2);
   if(p.scan&&p.scan.key===key) return p.scan.polys;
   if(p.scanPending&&p.scanPending.key===key) return p.scanPending.promise;
   var pending={key:key};p.scanPending=pending;
@@ -1881,13 +2050,23 @@ async function scanOf(p,o){
   var d=ctx.getImageData(0,0,c.width,c.height).data,g=new Uint8Array(c.width*c.height);
   for(var i=0,j=0;i<g.length;i++,j+=4) g[i]=(d[j]*77+d[j+1]*150+d[j+2]*29)>>8;
   var cw=c.width,ch=c.height; c.width=c.height=0;
-  var r=await traceAsync(g,cw,ch,o.photo,{threshold:o.photo?127:o.thr,tol:o.tol,minLen:o.minSeg,repair:o.repair});
+  var r=await traceAsync(g,cw,ch,o.photo,{threshold:o.photo?127:o.thr,tol:o.tol,minLen:o.minSeg,repair:o.repair,gap:o.gap,gapAngle:o.gapAng,circles:o.scirc});
   var sx=width/cw,sy=height/ch;
-  var polys=r.polys.map(function(a){
+  // 任意角度旋轉後，原圖四邊會變成斜邊；只貼在斜邊上的描線是旋轉造成的，不是圖面內容
+  var dd=((deg%360)+360)%360,edgeCut=0,inside=null;
+  if(Math.abs(dd%90)>1e-6&&Math.abs(dd%90-90)>1e-6){
+    var sw=Math.floor(p.baseW*s),shh=Math.floor(p.baseH*s),cr=Math.cos(dd*Math.PI/180),sr=Math.sin(dd*Math.PI/180);
+    inside=function(x,y){var rx=x-cw/2,ry=y-ch/2,u=rx*cr+ry*sr+sw/2,v=-rx*sr+ry*cr+shh/2;return Math.min(u,v,sw-u,shh-v);};
+  }
+  var kept=inside?r.polys.filter(function(a){for(var k=0;k<a.pts.length;k+=2)if(inside(a.pts[k],a.pts[k+1])>=4)return true;edgeCut++;return false;}):r.polys;
+  var polys=kept.map(function(a){
     var pts=a.pts.slice(); for(var k=0;k<pts.length;k+=2){pts[k]=pts[k]*sx;pts[k+1]=height-pts[k+1]*sy;}
-    return {pts:pts,closed:a.closed,kind:'SCAN',color:0,w:0};
+    var q={pts:pts,closed:a.closed,kind:'SCAN',color:0,w:0};
+    if(a.circle)q.circle=[a.circle[0]*sx,height-a.circle[1]*sy,a.circle[2]*(sx+sy)/2];
+    return q;
   });
-  if(p.scanPending===pending)p.scan={key:key,polys:polys,threshold:r.threshold,auto:o.photo?null:r.auto,down:down};
+  var bridges=(r.bridges||[]).map(function(b){return [b[0]*sx,height-b[1]*sy];});
+  if(p.scanPending===pending)p.scan={key:key,polys:polys,threshold:r.threshold,auto:o.photo?null:r.auto,down:down,bridges:bridges,edgeCut:edgeCut};
   return polys;
   })();
   try{return await pending.promise;}finally{if(p.scanPending===pending)p.scanPending=null;}
@@ -1902,13 +2081,13 @@ function getTracer(){
   }catch(e){tracer=false;}
   return tracer;
 }
-function traceSync(g,w,h,photo,opt){ if(photo)g=PDF2DXF.adaptive(g,w,h); var r=PDF2DXF.traceBitmap(g,w,h,opt); return {polys:r.polys,threshold:r.threshold,auto:r.auto}; }
+function traceSync(g,w,h,photo,opt){ if(photo)g=PDF2DXF.adaptive(g,w,h); var r=PDF2DXF.traceBitmap(g,w,h,opt); return {polys:r.polys,threshold:r.threshold,auto:r.auto,bridges:r.bridges}; }
 function traceAsync(g,w,h,photo,opt){
   var t=getTracer();
   if(!t) return tick().then(function(){return traceSync(g,w,h,photo,opt);});
   return new Promise(function(res){
     var id=++traceSeq;
-    tracePend[id]=function(m){ res(m.error?traceSync(g,w,h,photo,opt):{polys:m.polys,threshold:m.threshold,auto:m.auto}); };
+    tracePend[id]=function(m){ res(m.error?traceSync(g,w,h,photo,opt):{polys:m.polys,threshold:m.threshold,auto:m.auto,bridges:m.bridges}); };
     try{t.postMessage({id:id,gray:g,w:w,h:h,photo:photo,opt:opt});}catch(e){delete tracePend[id];res(traceSync(g,w,h,photo,opt));}
   });
 }
@@ -2146,6 +2325,7 @@ async function drawOverlay(){
       else ctx.stroke();
     });
     ctx.setLineDash([]);
+    if(d.kind==='scan'&&p.scan&&p.scan.bridges&&p.scan.bridges.length){ctx.strokeStyle='#e0245e';ctx.lineWidth=1.5;p.scan.bridges.forEach(function(b){ctx.beginPath();ctx.arc(b[0]*k,(p.h-b[1])*k,6,0,6.2832);ctx.stroke();});}
     if(!hiddenLayers['TEXT']){
       ctx.fillStyle=viewMode==='mix'&&!splitOn?'#d6006c':'#000';
       d.texts.forEach(function(t){
@@ -2409,8 +2589,8 @@ async function convert(){
   busy=true;refreshGo();$('prog').hidden=false;$('prog').value=0;$('sum').hidden=$('layers').hidden=true;
   var o=opts(),outputMode=$('out').value,globalScale=gScale(),fmt=$('fmt').value,ext={dxf:'.dxf',svg:'.svg',geojson:'.geojson'}[fmt]||'.dxf';
   var mime={dxf:'application/dxf',svg:'image/svg+xml',geojson:'application/geo+json'}[fmt]||'application/octet-stream';
-  var dopt={unit:$('unit').value,layerMode:$('layerMode').value,font:$('font').value,textFactor:+$('tf').value||0.72,ver:$('ver').value,hatch:o.hatch,epsg:$('epsg').value,textFit:$('tfit').checked,layerMap:parseMap(),hiddenLayers:Object.assign(Object.create(null),hiddenLayers)};
-  var enc=new TextEncoder(),outFiles=[],sheets=[],nPoly=0,nText=0,layerSet={},failed=[];
+  var dopt={unit:$('unit').value,layerMode:$('layerMode').value,font:$('font').value,textFactor:+$('tf').value||0.72,ver:$('ver').value,hatch:o.hatch,epsg:$('epsg').value,wgs:$('wgs').checked,textFit:$('tfit').checked,layerMap:parseMap(),hiddenLayers:Object.assign(Object.create(null),hiddenLayers)};
+  var enc=new TextEncoder(),outFiles=[],sheets=[],nPoly=0,nText=0,layerSet={},failed=[],geoWhy={};
   try{
     for(var i=0;i<ps.length;i++){
       var p=ps[i];
@@ -2421,12 +2601,13 @@ async function convert(){
       d.polys.forEach(function(q){var k=PDF2DXF.layerOf(q,dopt.layerMode).name;if(!dopt.hiddenLayers[k.toUpperCase()]){nPoly++;if(!layerSet[k])layerSet[k]=q;}});
       if(!dopt.hiddenLayers['TEXT']) nText+=d.texts.length;
       var sh={data:d,scale:p.scale||globalScale,geo:p.geo||null,origin:p.origin||null};
+      if(fmt==='geojson'){var gerr=PDF2DXF.geoCheck([sh],dopt);if(gerr){geoWhy[gerr]=1;failed.push(p.file.name+' 第 '+p.n+' 頁（座標檢查未通過）');continue;}}
       if(outputMode==='merge') sheets.push(sh);
       else outFiles.push({name:base(p.file.name)+(p.file.pages.length>1?'_P'+('00'+p.n).slice(-3):'')+ext,data:enc.encode(buildOutput([sh],dopt,fmt))});
       $('prog').value=(i+1)/ps.length;
     }
     if(sheets.length) outFiles.push({name:base(ps[0].file.name)+(files.length>1||ps.length>1?'_合併':'')+ext,data:enc.encode(buildOutput(sheets,dopt,fmt))});
-    if(!outFiles.length) throw new Error('沒有任何頁面轉換成功。');
+    if(!outFiles.length) throw new Error('沒有任何頁面轉換成功。'+Object.keys(geoWhy).join(''));
     var seen={};outFiles.forEach(function(f){var n=f.name,c=1;while(seen[n]){n=f.name.replace(ext,'_'+(++c)+ext);}seen[n]=1;f.name=n;});
     summary(nPoly,nText,layerSet,dopt,outFiles,fmt.toUpperCase());
     var name,blob;
@@ -2434,7 +2615,7 @@ async function convert(){
     else{name=base(outFiles[0].name).replace(ext,'').replace(/_P\d+$/,'')+'_'+fmt.toUpperCase()+'.zip';blob=PDF2DXF.zip(outFiles);}
     setStatus($('status'),'準備下載 '+name+' …');
     await saveBlob(name,blob);
-    setStatus($('status'),'完成：'+name+'（'+outFiles.length+' 個 '+fmt.toUpperCase()+'）。'+(failed.length?'未轉換：'+failed.join('、')+'。':''),failed.length?'bad':'ok');
+    setStatus($('status'),'完成：'+name+'（'+outFiles.length+' 個 '+fmt.toUpperCase()+'）。'+(failed.length?'未轉換：'+failed.join('、')+'。'+Object.keys(geoWhy).join(''):''),failed.length?'bad':'ok');
   }catch(e){
     var c=e&&e.code,msg=c==='declined'?'已取消下載。再按一次「轉換並下載」可重新存檔。':c==='rate_limited'?'下載確認視窗已開啟或太頻繁，稍等幾秒再按一次。':c?'這個檢視畫面無法存檔（'+c+'）。':('轉換失敗：'+(e&&e.message||e));
     setStatus($('status'),msg,'bad');
@@ -2581,9 +2762,9 @@ $('sampleScan').onclick=async function(){
 };
 
 /* ---------- 設定記憶、範本 Preset 與 JSON 匯入／匯出 ---------- */
-var SAVE=['scale','unit','mode','layerMode','fillMode','text','arc','dashm','join','pclip','white','tfit','straight','photo','repair','font','dpi','minSeg','tf','thr','tol','fmt','out','ver','epsg','lmap','calUnit','warpUnit'];
+var SAVE=['scale','unit','mode','layerMode','fillMode','text','arc','dashm','join','pclip','white','tfit','straight','photo','repair','scirc','gap','gapAng','wgs','font','dpi','minSeg','tf','thr','tol','fmt','out','ver','epsg','lmap','calUnit','warpUnit'];
 var SKEY='pdf2dxf.settings.v1',PKEY='pdf2dxf.presets.v1';
-var DEFAULTS={scale:'100',unit:'mm',mode:'auto',layerMode:'orig',fillMode:'outline',text:true,arc:true,dashm:true,join:true,pclip:true,white:true,tfit:false,straight:false,photo:false,repair:false,font:'kaiu.ttf',dpi:'200',minSeg:'0',tf:'0.72',thr:'0',tol:'1',fmt:'dxf',out:'separate',ver:'R2010',lmap:'',calUnit:'1000',warpUnit:'1'};
+var DEFAULTS={scale:'100',unit:'mm',mode:'auto',layerMode:'orig',fillMode:'outline',text:true,arc:true,dashm:true,join:true,pclip:true,white:true,tfit:false,straight:false,photo:false,repair:false,scirc:true,gap:'0',gapAng:'20',wgs:true,font:'kaiu.ttf',dpi:'200',minSeg:'0',tf:'0.72',thr:'0',tol:'1',fmt:'dxf',out:'separate',ver:'R2010',lmap:'',calUnit:'1000',warpUnit:'1'};
 var BUILTIN_PRESETS=[
   {id:'_arch',name:'範本：建築平面圖（1:100 mm）',cfg:Object.assign({},DEFAULTS)},
   {id:'_twd97',name:'範本：測量套繪（TWD97 公尺）',cfg:Object.assign({},DEFAULTS,{scale:'500',unit:'m',font:'msjh.ttc'})},
@@ -2697,10 +2878,10 @@ $('clear').onclick=function(){
 };
 $('scale').oninput=function(){allPages().forEach(function(p){if(p.inp)p.inp.placeholder=String(gScale());});};
 $('mode').onchange=function(){syncOptionStates();allPages().forEach(updateChip);updateViewButtons();lastLayerData=null;drawOverlay();};
-$('fmt').onchange=syncOptionStates;$('epsg').onchange=updateDlNote;$('out').onchange=updateDlNote;$('text').addEventListener('change',syncOptionStates);
+$('fmt').onchange=syncOptionStates;$('epsg').onchange=updateDlNote;$('wgs').onchange=updateDlNote;$('out').onchange=updateDlNote;$('text').addEventListener('change',syncOptionStates);
 $('layerMode').onchange=function(){hiddenLayers={};refreshLayerManager();if(viewMode!=='src')drawOverlay();};
 $('pclip').addEventListener('change',function(){if(cur&&!cur.isImg)vecOf(cur);});
-['fillMode','text','photo','repair','arc','dashm','join','pclip','white','straight','dpi','minSeg','thr','tol'].forEach(function(id){
+['fillMode','text','photo','repair','arc','dashm','join','pclip','white','straight','dpi','minSeg','gap','gapAng','scirc','thr','tol'].forEach(function(id){
   $(id).addEventListener('change',function(){lastLayerData=null;if(viewMode!=='src')drawOverlay();});
 });
 $('lmap').addEventListener('change',function(){refreshLayerManager();if(viewMode!=='src')drawOverlay();});

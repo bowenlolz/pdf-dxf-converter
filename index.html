@@ -220,7 +220,7 @@ footer a:hover{text-decoration:underline}
 <body>
 <header>
   <div class="hdr-left">
-    <h1><svg width="22" height="18" viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1" y="1" width="20" height="16"/><path d="M12 17v-5h9M16 12v5"/></svg><span data-i18n="title">PDF 轉 DXF 工程圖轉換</span><span class="ver-pill">v2.5</span></h1>
+    <h1><svg width="22" height="18" viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1" y="1" width="20" height="16"/><path d="M12 17v-5h9M16 12v5"/></svg><span data-i18n="title">PDF 轉 DXF 工程圖轉換</span><span class="ver-pill">v2.6</span></h1>
     <p data-i18n="subtitle">向量 PDF 直接取出線條與文字，掃描圖以中心線描圖。檔案只在這台裝置的瀏覽器內處理，不會上傳。</p>
   </div>
   <div class="hdr-right">
@@ -516,7 +516,7 @@ S_FF0000_W025=給水管,1
 </main>
 
 <footer>
-  <span>PDF → DXF Engineering Converter <strong>v2.5</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
+  <span>PDF → DXF Engineering Converter <strong>v2.6</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
   <span>
     <a href="https://github.com/bowenlolz/pdf-dxf-converter" target="_blank" rel="noopener">GitHub</a> ·
     <a href="https://github.com/bowenlolz/pdf-dxf-converter/issues" target="_blank" rel="noopener" data-i18n="footIssue">問題回報</a>
@@ -619,7 +619,17 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       for (var i = 0; i < subs.length; i++) {
         var s = subs[i];
         if (s.pts.length < 4) continue;
+        if (kind === 'S' && s.asWide && s.wideColor === color) continue; // 已還原成寬線的填滿矩形，不再重複輸出外框
         var fin = 0; for (var z = 0; z < s.pts.length; z++) fin += s.pts[z]; if (!isFinite(fin)) continue;
+        if (kind === 'F' && !opt.noWide) {
+          var wq = wideOf(s.pts);
+          if (wq) {
+            s.asWide = true; s.wideColor = color;
+            var wp = { pts: wq.pts, closed: false, kind: 'S', color: color, w: Math.round(wq.w * PT_MM * 100) / 100, wide: wq.w, dash: false, layer: layerName() };
+            if (opt.noClip) polys.push(wp); else clipPoly(wp, cl[0] - 0.05, cl[1] - 0.05, cl[2] + 0.05, cl[3] + 0.05, polys);
+            continue;
+          }
+        }
         var q = { pts: s.pts, closed: (s.closed || kind === 'F') && s.pts.length > 4, kind: kind, color: color, w: wmm, dash: kind === 'S' && gs.dash, layer: layerName() };
         if (q.dash && gs.da) { q.dp = gs.da.map(function (v) { return v * det; }); if (q.dp.length % 2) q.dp = q.dp.concat(q.dp); }
         if (s.hasC && !opt.noArc) { var r = arcify(s); if (r) { if (r.circle) q.circle = r.circle; else { q.v = r.v; q.b = r.b; } } }
@@ -775,7 +785,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     for (i = 0; i < n; i++) { var p = polys[i]; if (p.kind === 'S' && !p.dash && !p.v && !p.circle && !p.closed && p.pts.length === 4) cand.push(i); }
     if (cand.length < 4) return polys;
     cand.forEach(function (i) {
-      var p = polys[i], s = p.color + '|' + p.w + '|' + (p.layer || ''); st[i] = s;
+      var p = polys[i], s = p.color + '|' + p.w + '|' + (p.layer || '') + '|' + (p.wide ? 'w' : ''); st[i] = s;
       var grid = grids.get(s); if (!grid) grids.set(s, grid = new Map());
       for (var e = 0; e < 2; e++) { var k = ck(p.pts[2 * e], p.pts[2 * e + 1]), l = grid.get(k); if (!l) grid.set(k, l = []); l.push(i * 2 + e); }
     });
@@ -799,19 +809,47 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       }
       return best;
     }
+    function periodic(v) { // 長度是否呈週期性（週期 1～3）：真正的虛線才會如此，管線圖上被管件隔開的管段不會
+      if (v.length < 2) return true;
+      for (var p = 1; p <= 3; p++) {
+        if (v.length < 2 * p) break;
+        var okc = 0, tot = 0;
+        for (var q = 0; q + p < v.length; q++) { tot++; if (Math.abs(v[q] - v[q + p]) <= Math.max(0.15 * Math.max(v[q], v[q + p]), 0.35)) okc++; }
+        if (tot && okc / tot >= 0.85) return true;
+      }
+      return false;
+    }
     cand.forEach(function (i) {
       if (used[i]) return;
-      var a = polys[i].pts, L = Math.hypot(a[2] - a[0], a[3] - a[1]); if (L < 0.3) return;
-      var sx = a[0], sy = a[1], ex = a[2], ey = a[3], mem = [i], gaps = [], lens = [L], nb, d;
+      var a = polys[i].pts, L = Math.hypot(a[2] - a[0], a[3] - a[1]);
+      var sx = a[0], sy = a[1], ex = a[2], ey = a[3], mem = [i], fl = [], fg = [], bl = [], bg = [], nb, d, ux, uy;
+      if (L >= 0.3) { ux = (ex - sx) / L; uy = (ey - sy) / L; }
+      else { // 點（零長度線）：以最近的同類端點決定方向
+        var grid = grids.get(st[i]), bd = 1e9, cx = Math.floor(sx / G), cy = Math.floor(sy / G), R = Math.ceil(MAXGAP / G);
+        for (var gx = -R; gx <= R; gx++) for (var gy = -R; gy <= R; gy++) {
+          var l = grid.get((cx + gx) * 100003 + (cy + gy)); if (!l) continue;
+          for (var t = 0; t < l.length; t++) { var o = l[t] >> 1; if (o === i) continue; var b = polys[o].pts, e2 = l[t] & 1, dd = Math.hypot(b[2 * e2] - sx, b[2 * e2 + 1] - sy); if (dd > 0.03 && dd < bd && dd <= MAXGAP) { bd = dd; ux = (b[2 * e2] - sx) / dd; uy = (b[2 * e2 + 1] - sy) / dd; } }
+        }
+        if (bd > MAXGAP) return;
+      }
       used[i] = 1;
-      for (;;) { d = Math.hypot(ex - sx, ey - sy); nb = next(st[i], ex, ey, (ex - sx) / d, (ey - sy) / d); if (!nb) break; used[nb.i] = 1; mem.push(nb.i); gaps.push(nb.gap); lens.push(nb.len); ex = nb.fx; ey = nb.fy; }
-      for (;;) { d = Math.hypot(ex - sx, ey - sy); nb = next(st[i], sx, sy, (sx - ex) / d, (sy - ey) / d); if (!nb) break; used[nb.i] = 1; mem.push(nb.i); gaps.push(nb.gap); lens.push(nb.len); sx = nb.fx; sy = nb.fy; }
+      function dir() { d = Math.hypot(ex - sx, ey - sy); if (d > 1) { ux = (ex - sx) / d; uy = (ey - sy) / d; } }
+      for (;;) { dir(); nb = next(st[i], ex, ey, ux, uy); if (!nb) break; used[nb.i] = 1; mem.push(nb.i); fg.push(nb.gap); fl.push(nb.len); ex = nb.fx; ey = nb.fy; }
+      for (;;) { dir(); nb = next(st[i], sx, sy, -ux, -uy); if (!nb) break; used[nb.i] = 1; mem.push(nb.i); bg.push(nb.gap); bl.push(nb.len); sx = nb.fx; sy = nb.fy; }
+      var lens = bl.slice().reverse().concat([L], fl), gaps = bg.slice().reverse().concat(fg);
       var tot = Math.hypot(ex - sx, ey - sy), gs = gaps.reduce(function (x, y) { return x + y; }, 0), mg = median(gaps);
-      var ok = mem.length >= 4 && gs / tot >= 0.04 && gs / tot <= 0.85 && Math.max.apply(null, gaps) <= 4 * mg + 0.5;
+      var ok = mem.length >= 4 && tot > 0 && gs / tot >= 0.04 && gs / tot <= 0.999 && Math.max.apply(null, gaps) <= 4 * mg + 0.5
+        && periodic(lens.length > 3 ? lens.slice(1, -1) : lens) && periodic(gaps);
       if (!ok) { mem.forEach(function (m) { used[m] = 0; }); return; }
       mem.forEach(function (m) { removed[m] = 1; });
-      var p = polys[i];
-      out.push({ pts: [sx, sy, ex, ey], closed: false, kind: 'S', color: p.color, w: p.w, layer: p.layer, dash: true, dp: [Math.max(median(lens), 0.1), mg], merged: mem.length });
+      var p = polys[i], per = lens.length > 3 ? lens.slice(1, -1) : lens, dp;
+      // 線型樣式：等長虛線用中位數；長短交替（中心線、點鏈線）保留兩種長度
+      var ev = per.filter(function (x, n) { return n % 2 === 0; }), od = per.filter(function (x, n) { return n % 2 === 1; });
+      if (per.length >= 4 && Math.abs(median(ev) - median(od)) > Math.max(0.15 * Math.max(median(ev), median(od)), 0.35)) dp = [median(ev), mg, median(od), mg];
+      else dp = [median(lens), mg];
+      var np = { pts: [sx, sy, ex, ey], closed: false, kind: 'S', color: p.color, w: p.w, layer: p.layer, dash: true, dp: dp, merged: mem.length };
+      if (p.wide) np.wide = p.wide;
+      out.push(np);
     });
     if (!out.length) return polys;
     return polys.filter(function (p, i) { return !removed[i]; }).concat(out);
@@ -824,7 +862,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     function plain(p) { return !p.v && !p.circle && !p.closed && p.kind !== 'F' && p.pts.length >= 4; }
     for (i = 0; i < n; i++) {
       var p = polys[i]; if (!plain(p)) continue;
-      var a = p.pts, m = a.length, s = p.kind + '|' + p.color + '|' + p.w + '|' + (p.layer || '') + '|' + (p.dash ? 1 : 0); st[i] = s;
+      var a = p.pts, m = a.length, s = p.kind + '|' + p.color + '|' + p.w + '|' + (p.layer || '') + '|' + (p.dash ? 1 : 0) + '|' + (p.wide ? 'w' : ''); st[i] = s;
       var k0 = kq(a[0], a[1]), k1 = kq(a[m - 2], a[m - 1]);
       if (m === 4) { var dk = s + '#' + (k0 < k1 ? k0 + '#' + k1 : k1 + '#' + k0); if (seen.has(dk)) { rm[i] = 1; continue; } seen.add(dk); }
       if (k0 === k1) continue;
@@ -854,7 +892,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       var q = polys[i];
       var closed = pts.length >= 8 && kq(pts[0],pts[1])===kq(pts[pts.length-2],pts[pts.length-1]);
       if (closed) pts.splice(-2);
-      out.push({ pts: pts, closed: closed, kind: q.kind, color: q.color, w: q.w, dash: q.dash, dp: q.dp, layer: q.layer, joined: mem.length });
+      var jp = { pts: pts, closed: closed, kind: q.kind, color: q.color, w: q.w, dash: q.dash, dp: q.dp, layer: q.layer, joined: mem.length }; if (q.wide) jp.wide = q.wide; out.push(jp);
       mem.forEach(function (m) { rm[m] = 1; });
     }
     var any = false; for (i = 0; i < n; i++) if (rm[i]) { any = true; break; }
@@ -865,6 +903,19 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
   /* ---------- 框選範圍：只保留矩形內的線條 ---------- */
   // PDF 字型常把一般漢字對應到「部首」字元（例如 ⻑、⼯），CAD 字型多半沒有這些字，轉回一般漢字
   var RADICALS = {'\u2ED1': '長', '\u2EC4': '西', '\u2ED8': '青', '\u2EDD': '食', '\u2EE4': '鬼', '\u2EE8': '麦', '\u2EE9': '黄', '\u2EEC': '齐', '\u2EED': '歯', '\u2EEF': '竜', '\u2EF2': '亀', '\u2EC1': '虎', '\u2EC5': '见', '\u2EC6': '角', '\u2ED4': '门', '\u2ED7': '雨', '\u2ED9': '韦', '\u2EDA': '页', '\u2EDB': '风', '\u2EDC': '飞', '\u2EE2': '马', '\u2EE3': '骨', '\u2EE5': '鱼', '\u2EE6': '鸟', '\u2EE7': '卤', '\u2EF0': '龙', '\u2EA0': '民', '\u2EA9': '王', '\u2ECA': '足'};
+  function wideOf(a) { // 細長的填滿矩形（CAD 把寬線畫成這樣）→ 中心線兩端點與線寬
+    var n = a.length / 2; if (n === 5 && Math.abs(a[0] - a[8]) < 1e-6 && Math.abs(a[1] - a[9]) < 1e-6) n = 4;
+    if (n !== 4) return null;
+    var e = [], l = [];
+    for (var i = 0; i < 4; i++) { var j = (i + 1) % 4; e.push([a[2 * j] - a[2 * i], a[2 * j + 1] - a[2 * i + 1]]); l.push(Math.hypot(e[i][0], e[i][1])); }
+    if (Math.abs(l[0] - l[2]) > 0.03 * Math.max(l[0], l[2]) + 0.02 || Math.abs(l[1] - l[3]) > 0.03 * Math.max(l[1], l[3]) + 0.02) return null;
+    if (!(l[0] > 0) || !(l[1] > 0) || Math.abs(e[0][0] * e[1][0] + e[0][1] * e[1][1]) / (l[0] * l[1]) > 0.08) return null;
+    var lg = Math.max(l[0], l[1]), sh = Math.min(l[0], l[1]);
+    if (sh < 0.05 || sh > 12 || lg / sh < 2.5) return null;
+    function mid(p, q) { return [(a[2 * p] + a[2 * q]) / 2, (a[2 * p + 1] + a[2 * q + 1]) / 2]; }
+    var c0 = l[0] >= l[1] ? mid(0, 3) : mid(0, 1), c1 = l[0] >= l[1] ? mid(1, 2) : mid(3, 2);
+    return { pts: [c0[0], c0[1], c1[0], c1[1]], w: sh };
+  }
   function rectOf(a) { // 軸向矩形回傳 [x0,y0,x1,y1]，否則 null
     var n = a.length / 2; if (n === 5 && Math.abs(a[0] - a[8]) < 1e-6 && Math.abs(a[1] - a[9]) < 1e-6) n = 4;
     if (n !== 4) return null;
@@ -886,7 +937,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       function add(sx, sy, ex, ey, cont) {
         if (Math.abs(sx - ex) < 1e-9 && Math.abs(sy - ey) < 1e-9) return;
         if (cur && cont) cur.pts.push(ex, ey);
-        else { cur = { pts: [sx, sy, ex, ey], closed: false, kind: p.kind, color: p.color, w: p.w, dash: p.dash, dp: p.dp, layer: p.layer }; if (p.fs) cur.fs = true; pieces.push(cur); }
+        else { cur = { pts: [sx, sy, ex, ey], closed: false, kind: p.kind, color: p.color, w: p.w, dash: p.dash, dp: p.dp, layer: p.layer }; if (p.fs) cur.fs = true; if (p.wide) cur.wide = p.wide; pieces.push(cur); }
       }
       for (i = 0; i < m - 1; i++) {
         var ax = pts[2 * i], ay = pts[2 * i + 1], bx = pts[2 * i + 2], by = pts[2 * i + 3], dx = bx - ax, dy = by - ay, t0 = 0, t1 = 1, ok = true;
@@ -923,7 +974,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       if (!ok) { cur = null; continue; }
       var sx = ax + t0 * dx, sy = ay + t0 * dy, ex = ax + t1 * dx, ey = ay + t1 * dy;
       if (cur && t0 === 0) cur.pts.push(ex, ey);
-      else { cur = { pts: [sx, sy, ex, ey], closed: false, kind: p.kind, color: p.color, w: p.w, dash: p.dash, dp: p.dp, layer: p.layer }; if (p.fs) cur.fs = true; out.push(cur); }
+      else { cur = { pts: [sx, sy, ex, ey], closed: false, kind: p.kind, color: p.color, w: p.w, dash: p.dash, dp: p.dp, layer: p.layer }; if (p.fs) cur.fs = true; if (p.wide) cur.wide = p.wide; out.push(cur); }
       if (t1 < 1) cur = null;
     }
   }
@@ -1307,13 +1358,15 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
           e = '  0\nLWPOLYLINE' + hdr + '100\nAcDbPolyline\n 90\n' + nv + '\n 70\n' + (cl ? 1 : 0) + '\n';
           for (j = 0; j < nv; j++) e += ' 10\n' + PX(v[2 * j], v[2 * j + 1]) + '\n 20\n' + PY(v[2 * j], v[2 * j + 1]) + '\n' + (bl[j] ? ' 42\n' + bl[j].toFixed(8) + '\n' : '');
           ent.push(e);
-        } else if (n === 2 && !p.closed) {
+        } else if (n === 2 && !p.closed && Math.abs(pts[0] - pts[2]) < 1e-9 && Math.abs(pts[1] - pts[3]) < 1e-9) { // 零長度線（點線的點）輸出為點
+          ent.push('  0\nPOINT' + hdr + '100\nAcDbPoint\n 10\n' + PX(pts[0], pts[1]) + '\n 20\n' + PY(pts[0], pts[1]) + '\n 30\n0\n');
+        } else if (n === 2 && !p.closed && !p.wide) {
           ent.push('  0\nLINE' + hdr + '100\nAcDbLine\n 10\n' + PX(pts[0], pts[1]) + '\n 20\n' + PY(pts[0], pts[1]) + '\n 30\n0\n 11\n' + PX(pts[2], pts[3]) + '\n 21\n' + PY(pts[2], pts[3]) + '\n 31\n0\n');
         } else {
           var closed = p.closed, same = n > 2 && Math.abs(pts[0] - pts[2 * n - 2]) < 1e-6 && Math.abs(pts[1] - pts[2 * n - 1]) < 1e-6;
           if (same && n > 3) closed = true;
           if (closed && same) n--;
-          e = '  0\nLWPOLYLINE' + hdr + '100\nAcDbPolyline\n 90\n' + n + '\n 70\n' + (closed ? 1 : 0) + '\n';
+          e = '  0\nLWPOLYLINE' + hdr + '100\nAcDbPolyline\n 90\n' + n + '\n 70\n' + (closed ? 1 : 0) + '\n' + (p.wide ? ' 43\n' + num(p.wide * k) + '\n' : '');
           for (j = 0; j < n; j++) e += ' 10\n' + PX(pts[2 * j], pts[2 * j + 1]) + '\n 20\n' + PY(pts[2 * j], pts[2 * j + 1]) + '\n';
           ent.push(e);
         }
@@ -1764,7 +1817,7 @@ async function vecOf(p){
   if(p.isImg) return p.vec;
   var key=($('pclip').checked?'c':'n')+($('white').checked?'w':'k'); p.vecs=p.vecs||{};
   if(!p.vecs[key]){
-    var v=await PDF2DXF.extractVector(p.page,pdfjsLib,{oc:p.file.oc,noClip:key[0]==='n',keepWhite:key[1]==='k'});
+    var v=await PDF2DXF.extractVector(p.page,pdfjsLib,{oc:p.file.oc,noClip:key[0]==='n',keepWhite:key[1]==='k',noWide:true}); // 寬線還原尚未在實際圖面驗證有效，先停用
     var seg=0; for(var i=0;i<v.polys.length&&seg<60;i++) seg+=v.polys[i].pts.length/2-1;
     p.auto=(seg<40&&v.images>0)?'scan':'vector'; p.vecs[key]=v;
   }
@@ -2073,7 +2126,7 @@ async function drawOverlay(){
     var lm=$('layerMode').value,lmap=parseMap(),splitOn=viewMode==='mix'&&$('splitToggle').checked;
     ctx.clearRect(0,0,ov.width,ov.height);
     if(splitOn){ctx.fillStyle='#ffffff';ctx.fillRect(0,0,ov.width,ov.height);}
-    ctx.lineWidth=viewMode==='mix'&&!splitOn?1.6:1.2;ctx.lineJoin='round';
+    ctx.lineWidth=viewMode==='mix'&&!splitOn?1.6:1.2;ctx.lineJoin='round';ctx.lineCap='round';
     var by={},shownPoly=0,hiddenPoly=0;
     d.polys.forEach(function(q){
       var L=PDF2DXF.layerOf(q,lm),rk=L.name.toUpperCase();

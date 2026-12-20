@@ -315,7 +315,7 @@ footer a:hover{text-decoration:underline}
         <label class="chk"><input type="checkbox" id="dashm" checked><span data-i18n="optDashm">共線的短線段合併為一條虛線</span></label>
         <label class="chk"><input type="checkbox" id="join" checked><span data-i18n="optJoin">相接的線段接成聚合線，並刪除重複線</span></label>
         <label class="chk"><input type="checkbox" id="pclip" checked><span data-i18n="optPclip">依 PDF 的裁切範圍與頁面邊界裁掉看不到的線</span></label>
-          <label class="chk"><input type="checkbox" id="white" checked><span>略過白色線條，並擦掉被白色遮罩蓋住的線</span></label>
+          <label class="chk"><input type="checkbox" id="white" checked><span>略過白色線條與看不見的白色文字，並擦掉被白色遮罩或不透明色塊蓋住的線</span></label>
       </div>
 
       <div class="opt-group" id="scanOpts">
@@ -527,7 +527,7 @@ S_FF0000_W025=給水管,1
 </main>
 
 <footer>
-  <span>PDF → DXF Engineering Converter <strong>v2.9</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
+  <span>PDF → DXF Engineering Converter <strong>v2.10</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
   <span>
     <a href="https://github.com/bowenlolz/pdf-dxf-converter" target="_blank" rel="noopener">GitHub</a> ·
     <a href="https://github.com/bowenlolz/pdf-dxf-converter/issues" target="_blank" rel="noopener" data-i18n="footIssue">問題回報</a>
@@ -578,9 +578,11 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     }
     function pushClipped(q, cl) {
       if (opt.noClip) { polys.push(q); return; }
-      if (!gs.cps) { clipPoly(q, cl[0] - 0.05, cl[1] - 0.05, cl[2] + 0.05, cl[3] + 0.05, polys); return; }
-      var tmp = []; clipPoly(q, cl[0] - 0.05, cl[1] - 0.05, cl[2] + 0.05, cl[3] + 0.05, tmp);
-      for (var c = 0; c < gs.cps.length && tmp.length; c++) { var t2 = []; for (var k = 0; k < tmp.length; k++) cutRings(tmp[k], gs.cps[c].rings, gs.cps[c].bb, true, t2); tmp = t2; }
+      var x0 = cl[0] - 0.05, y0 = cl[1] - 0.05, x1 = cl[2] + 0.05, y1 = cl[3] + 0.05, tmp = [];
+      if (q.kind === 'F' && q.closed && !q.circle && q.pts.length >= 6) tmp = fillCut(q, [[x0, y0, x1, y0, x1, y1, x0, y1]], [x0, y0, x1, y1], true); // 填色被裁切後仍是封閉的面
+      else clipPoly(q, x0, y0, x1, y1, tmp);
+      if (!gs.cps) { for (var c0 = 0; c0 < tmp.length; c0++) polys.push(tmp[c0]); return; }
+      for (var c = 0; c < gs.cps.length && tmp.length; c++) { var t2 = []; for (var k = 0; k < tmp.length; k++) { var tq = tmp[k]; if (tq.kind === 'F' && tq.closed && tq.pts.length >= 6) { var fc2 = fillCut(tq, gs.cps[c].rings, gs.cps[c].bb, true); for (var k3 = 0; k3 < fc2.length; k3++) t2.push(fc2[k3]); } else cutRings(tq, gs.cps[c].rings, gs.cps[c].bb, true, t2); } tmp = t2; }
       for (c = 0; c < tmp.length; c++) polys.push(tmp[c]);
     }
     var subs = [], cur = null, images = 0, imgQuads = [], imgArea = 0;
@@ -644,10 +646,24 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
           });
           // 非矩形的白色填滿（圓、多邊形遮罩）：完全在裁切範圍內才擦，避免擦到看得見的線
           if (odd.length && on <= 800 && wipes < 3000 && !gs.cps && ob[2] - ob[0] > 0.5 && ob[3] - ob[1] > 0.5 && ob[0] >= gs.clip[0] - 0.05 && ob[1] >= gs.clip[1] - 0.05 && ob[2] <= gs.clip[2] + 0.05 && ob[3] <= gs.clip[3] + 0.05) {
-            wipes++; var kept = []; for (var w2 = 0; w2 < polys.length; w2++) cutRings(polys[w2], odd, ob, false, kept); polys = kept;
+            wipes++; var kept = []; for (var w2 = 0; w2 < polys.length; w2++) { var pw = polys[w2]; if (pw.kind === 'F' && pw.closed && pw.pts.length >= 6) { var fc1 = fillCut(pw, odd, ob, false); for (var w3 = 0; w3 < fc1.length; w3++) kept.push(fc1[w3]); } else cutRings(pw, odd, ob, false, kept); } polys = kept;
           }
         }
         return;
+      }
+      if (kind === 'F' && color !== 0xffffff && !gs.pat) {
+        var cr = [], cb = [1e30, 1e30, -1e30, -1e30], cn = 0, area = 0, per = 0;
+        subs.forEach(function (s) {
+          var q = s.pts, n = q.length / 2; if (n < 3) return; cr.push(q); cn += n;
+          for (var z = 0, y = n - 1; z < n; y = z++) { area += q[2 * y] * q[2 * z + 1] - q[2 * z] * q[2 * y + 1]; per += Math.hypot(q[2 * z] - q[2 * y], q[2 * z + 1] - q[2 * y + 1]); if (q[2 * z] < cb[0]) cb[0] = q[2 * z]; if (q[2 * z] > cb[2]) cb[2] = q[2 * z]; if (q[2 * z + 1] < cb[1]) cb[1] = q[2 * z + 1]; if (q[2 * z + 1] > cb[3]) cb[3] = q[2 * z + 1]; }
+        });
+        area = Math.abs(area) / 2;
+        if (cr.length && area > 4 && darkBoxes.length < 3000) darkBoxes.push(isect(cb, gs.clip));
+        // 不透明的色塊會蓋住先前畫的線：面積夠大、不是細長條才處理，避免把交叉的線切碎
+        if (cr.length && !opt.keepWhite && !gs.soft && cn <= 800 && colorWipes < 1500 && !gs.cps && area >= 36 && area / per >= 1.5 && cb[0] >= gs.clip[0] - 0.05 && cb[1] >= gs.clip[1] - 0.05 && cb[2] <= gs.clip[2] + 0.05 && cb[3] <= gs.clip[3] + 0.05) {
+          var any = false, pb; for (var w5 = polys.length - 1; w5 >= 0 && !any; w5--) { pb = bbOf(polys[w5]); any = polys[w5].kind !== 'F' && !(pb[2] < cb[0] || pb[0] > cb[2] || pb[3] < cb[1] || pb[1] > cb[3]); }
+          if (any) { colorWipes++; var kc = []; for (var w6 = 0; w6 < polys.length; w6++) { var pc = polys[w6]; pb = bbOf(pc); if (pc.kind === 'F' || pb[2] < cb[0] || pb[0] > cb[2] || pb[3] < cb[1] || pb[1] > cb[3]) kc.push(pc); else cutRings(pc, cr, cb, false, kc, 0.3); } polys = kc; }
+        }
       }
       if (kind === 'F' && (color === 0xffffff || opt.noFill)) return;
       var det = Math.sqrt(Math.abs(ctm[0] * ctm[3] - ctm[1] * ctm[2]));
@@ -672,6 +688,18 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
         if (fid) { q.fid = fid; if (fs) q.fs = true; }
         pushClipped(q, cl);
       }
+    }
+    function bbOf(p) { if (p._bb) return p._bb; var a = p.pts, b = [1e30, 1e30, -1e30, -1e30]; for (var i = 0; i < a.length; i += 2) { if (a[i] < b[0]) b[0] = a[i]; if (a[i] > b[2]) b[2] = a[i]; if (a[i + 1] < b[1]) b[1] = a[i + 1]; if (a[i + 1] > b[3]) b[3] = a[i + 1]; } return (p._bb = b); }
+    var colorWipes = 0, darkBoxes = [], whiteText = [], tm = [1, 0, 0, 1, 0, 0], tlm = [1, 0, 0, 1, 0, 0], lead = 0, tfresh = false, trm = 0;
+    function tMove(x, y) { tlm = [tlm[0], tlm[1], tlm[2], tlm[3], tlm[0] * x + tlm[2] * y + tlm[4], tlm[1] * x + tlm[3] * y + tlm[5]]; tm = tlm; tfresh = true; }
+    function tShow() { // 記下白色文字的位置：底下沒有色塊或圖片時，這些字在 PDF 上看不見
+      if (tfresh && gs.fc === 0xffffff && !gs.pat && (trm === 0 || trm === 2) && !opt.keepWhite && whiteText.length < 5000) {
+        var o = P(tm[4], tm[5]), cov = false, i;
+        for (i = 0; i < darkBoxes.length && !cov; i++) { var d = darkBoxes[i]; cov = o[0] >= d[0] - 1 && o[0] <= d[2] + 1 && o[1] >= d[1] - 1 && o[1] <= d[3] + 1; }
+        for (i = 0; i < imgQuads.length && !cov; i++) cov = inRings(o[0], o[1], [imgQuads[i]]);
+        if (!cov) whiteText.push(o);
+      }
+      tfresh = false;
     }
     function done() { if (pendClip) applyClip(); subs = []; cur = null; }
     var mc = [], ocSeq = [];
@@ -706,7 +734,21 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
           mc.push(ent); if (a && a[0] === 'OC') ocSeq.push(ent); break;
         case OPS.endMarkedContent: mc.pop(); break;
         case OPS.setStrokeRGBColor: gs.sc = rgbOf(a); break;
-        case OPS.setFillRGBColor: gs.fc = rgbOf(a); break;
+        case OPS.setFillRGBColor: gs.fc = rgbOf(a); gs.pat = false; break;
+        case OPS.setFillColorN: gs.pat = true; break;
+        case OPS.setGState:
+          if (a && a[0]) for (var gi = 0; gi < a[0].length; gi++) { var gk = a[0][gi][0], gv = a[0][gi][1]; if (gk === 'ca') gs.fa = gv; else if (gk === 'BM') gs.bm = gv; else if (gk === 'SMask') gs.sm = !!gv; }
+          gs.soft = (gs.fa !== undefined && gs.fa < 0.999) || (gs.bm && gs.bm !== 'source-over' && gs.bm !== 'Normal' && gs.bm !== 'normal') || !!gs.sm;
+          break;
+        case OPS.beginText: tm = [1, 0, 0, 1, 0, 0]; tlm = tm; tfresh = true; break;
+        case OPS.setTextMatrix: if (a && a.length >= 6) { tm = tlm = [a[0], a[1], a[2], a[3], a[4], a[5]]; tfresh = true; } break;
+        case OPS.moveText: tMove(a[0], a[1]); break;
+        case OPS.setLeadingMoveText: lead = -a[1]; tMove(a[0], a[1]); break;
+        case OPS.setLeading: lead = a[0]; break;
+        case OPS.nextLine: tMove(0, -lead); break;
+        case OPS.setTextRenderingMode: trm = a[0]; break;
+        case OPS.showText: case OPS.showSpacedText: tShow(); break;
+        case OPS.nextLineShowText: case OPS.nextLineSetSpacingShowText: tMove(0, -lead); tShow(); break;
         case OPS.constructPath: build(a[0], a[1]); break;
         case OPS.stroke: emit('S'); done(); break;
         case OPS.closeStroke: emit('S', true); done(); break;
@@ -738,6 +780,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
         var m = mul(vp.transform, it.transform);
         var h = Math.hypot(m[2], m[3]);
         if (!(h > 0) || !isFinite(h + m[4] + m[5] + m[0] + m[1])) continue;
+        if (whiteText.length) { var wh = false; for (var wi = 0; wi < whiteText.length && !wh; wi++) wh = Math.abs(whiteText[wi][0] - m[4]) < 0.6 && Math.abs(whiteText[wi][1] - (H - m[5])) < 0.6; if (wh) continue; }
         var tx = { x: m[4], y: H - m[5], h: h, rot: Math.atan2(-m[1], m[0]) * 180 / Math.PI, str: it.str.replace(/[\r\n\t]+/g, ' ').replace(/[\u2E80-\u2EF3\u2F00-\u2FD5]/g, function (ch) { return RADICALS[ch] || ch.normalize('NFKC'); }).replace(/[\u2010\u2011]/g, '-'), w: it.width > 0 ? it.width : 0, eol: !!it.hasEOL };
         if (!opt.noClip && (tx.x < -1 || tx.y < -1 || tx.x > W + 1 || tx.y > H + 1)) continue;
         var pv = texts[texts.length - 1];
@@ -750,6 +793,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
         texts.push(tx);
       }
     }
+    for (var cl0 = 0; cl0 < polys.length; cl0++) if (polys[cl0]._bb) delete polys[cl0]._bb;
     return { w: W, h: H, polys: polys, texts: texts, images: images, imgQuads: imgQuads, imgCover: Math.min(1, imgArea / (W * H)) };
   }
 
@@ -970,6 +1014,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       for (i = 0; i < a.length; i += 2) { if (a[i] < mnx) mnx = a[i]; if (a[i] > mxx) mxx = a[i]; if (a[i + 1] < mny) mny = a[i + 1]; if (a[i + 1] > mxy) mxy = a[i + 1]; }
       if (mxx <= x0 || mnx >= x1 || mxy <= y0 || mny >= y1) { out.push(p); continue; }
       if (mnx >= x0 && mxx <= x1 && mny >= y0 && mxy <= y1) continue;
+      if (p.kind === 'F' && p.closed && a.length >= 6) { var fc0 = fillCut(p, [[x0, y0, x1, y0, x1, y1, x0, y1]], [x0, y0, x1, y1], false); for (i = 0; i < fc0.length; i++) out.push(fc0[i]); continue; }
       var pts = a, m = a.length / 2;
       if ((p.closed || p.circle) && (a[0] !== a[2 * m - 2] || a[1] !== a[2 * m - 1])) { pts = a.concat([a[0], a[1]]); m++; }
       var cur = null, touched = false, pieces = [];
@@ -1007,7 +1052,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     return c;
   }
   // 用任意多邊形裁切一條線：keepInside 為 true 留多邊形內（裁切範圍），false 留多邊形外（白色遮罩）
-  function cutRings(p, rings, bb, keepInside, out) {
+  function cutRings(p, rings, bb, keepInside, out, mg) {
     var a = p.pts, i, mnx = 1e30, mny = 1e30, mxx = -1e30, mxy = -1e30;
     for (i = 0; i < a.length; i += 2) { if (a[i] < mnx) mnx = a[i]; if (a[i] > mxx) mxx = a[i]; if (a[i + 1] < mny) mny = a[i + 1]; if (a[i + 1] > mxy) mxy = a[i + 1]; }
     if (mxx < bb[0] || mnx > bb[2] || mxy < bb[1] || mny > bb[3]) { if (!keepInside) out.push(p); return; }
@@ -1037,12 +1082,50 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       for (var q = 0; q + 1 < ts.length; q++) {
         var t0 = ts[q], t1 = ts[q + 1]; if (t1 - t0 < 1e-9) continue;
         var tm = (t0 + t1) / 2;
-        if (inRings(ax + tm * dx, ay + tm * dy, rings) === keepInside) add(ax + t0 * dx, ay + t0 * dy, ax + t1 * dx, ay + t1 * dy);
+        var mx = ax + tm * dx, my = ay + tm * dy, ins = inRings(mx, my, rings);
+        if (ins && mg && !keepInside) { var sl = Math.hypot(dx, dy) || 1, ox = -dy / sl * mg, oy = dx / sl * mg; ins = inRings(mx + ox, my + oy, rings) && inRings(mx - ox, my - oy, rings); } // 貼在邊界上的線（色塊自己的外框）不算被蓋住
+        if (ins === keepInside) add(ax + t0 * dx, ay + t0 * dy, ax + t1 * dx, ay + t1 * dy);
         else { touched = true; cur = null; }
       }
     }
     if (!touched) { out.push(p); return; }
     for (i = 0; i < pieces.length; i++) out.push(pieces[i]);
+  }
+  // 填色與多邊形的交集（inside=true，裁切）或差集（false，被白色遮住）：把兩邊留下的邊界片段接回封閉外框
+  function fillCut(p, rings, bb, inside) {
+    var a = []; cutRings(p, rings, bb, inside, a);
+    var base = { kind: p.kind, color: p.color, w: p.w, dash: p.dash, dp: p.dp, layer: p.layer };
+    function mk(pts) { var q = Object.assign({ pts: pts, closed: true }, base); if (p.fid) q.fid = p.fid; if (p.fs) q.fs = true; return q; }
+    var fr = [p.pts];
+    if (a.length === 1 && a[0] === p) { // 邊界沒被切到：遮罩整個在填色裡面時，挖成洞
+      if (inside) return [p];
+      var res = [p]; rings.forEach(function (r) { if (r.length >= 6 && inRings(r[0], r[1], fr)) res.push(mk(r.slice())); });
+      return res;
+    }
+    var fb = [1e30, 1e30, -1e30, -1e30], i; for (i = 0; i < p.pts.length; i += 2) { if (p.pts[i] < fb[0]) fb[0] = p.pts[i]; if (p.pts[i] > fb[2]) fb[2] = p.pts[i]; if (p.pts[i + 1] < fb[1]) fb[1] = p.pts[i + 1]; if (p.pts[i + 1] > fb[3]) fb[3] = p.pts[i + 1]; }
+    var b = [], whole = [];
+    rings.forEach(function (r) { if (r.length < 6) return; var rp = { pts: r, closed: true, kind: p.kind, color: p.color, w: p.w }, t = []; cutRings(rp, fr, fb, true, t); if (t.length === 1 && t[0] === rp) whole.push(mk(r.slice())); else for (var k = 0; k < t.length; k++) b.push(t[k]); });
+    if (!a.length && !b.length) return inside ? whole : [];
+    var pcs = a.concat(b).map(function (q) { return q.pts.slice(); }), used = new Uint8Array(pcs.length), loops = [], TOL = 1e-4;
+    for (i = 0; i < pcs.length; i++) {
+      if (used[i]) continue; used[i] = 1; var c = pcs[i], guard = 0, closed = false;
+      while (guard++ <= pcs.length) {
+        var L = c.length, ex = c[L - 2], ey = c[L - 1];
+        if (L >= 6 && Math.abs(ex - c[0]) < TOL && Math.abs(ey - c[1]) < TOL) { c.length = L - 2; closed = true; break; }
+        var hit = -1, rev = false;
+        for (var j = 0; j < pcs.length && hit < 0; j++) {
+          if (used[j]) continue; var d = pcs[j], M = d.length;
+          if (Math.abs(d[0] - ex) < TOL && Math.abs(d[1] - ey) < TOL) hit = j;
+          else if (Math.abs(d[M - 2] - ex) < TOL && Math.abs(d[M - 1] - ey) < TOL) { hit = j; rev = true; }
+        }
+        if (hit < 0) break;
+        used[hit] = 1; var d2 = pcs[hit], k2;
+        if (rev) for (k2 = d2.length - 4; k2 >= 0; k2 -= 2) c.push(d2[k2], d2[k2 + 1]); else for (k2 = 2; k2 < d2.length; k2 += 2) c.push(d2[k2], d2[k2 + 1]);
+      }
+      if (!closed || c.length < 6) return a; // 接不回封閉外框：退回只留看得見的邊線
+      loops.push(mk(c));
+    }
+    return loops.concat(inside ? [] : whole);
   }
   // 混合頁面：把落在圖片範圍內、而且不是壓在向量線上的描線挑出來
   function pickImageTrace(scan, vec, quads, tol) {
@@ -1855,7 +1938,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     return JSON.stringify(gj, null, 2);
   }
 
-  root.PDF2DXF = { inRings: inRings, cutRings: cutRings, pickImageTrace: pickImageTrace, bridgeGaps: bridgeGaps, fitCircle: fitCircle, toWgs84: toWgs84, geoCheck: geoCheck, fitGeo: fitGeo, sheetXform: sheetXform, rotateData: rotateData, binarize: binarize, straighten: straighten, adaptive: adaptive, joinPolys: joinPolys, clipData: clipData, layerOf: layerOf, mergeDashes: mergeDashes, extractVector: extractVector, traceBitmap: traceBitmap, buildDxf: buildDxf, buildSvg: buildSvg, buildGeoJson: buildGeoJson, zip: zip, PT_MM: PT_MM, otsu: otsu, aci: aci };
+  root.PDF2DXF = { fillCut: fillCut, inRings: inRings, cutRings: cutRings, pickImageTrace: pickImageTrace, bridgeGaps: bridgeGaps, fitCircle: fitCircle, toWgs84: toWgs84, geoCheck: geoCheck, fitGeo: fitGeo, sheetXform: sheetXform, rotateData: rotateData, binarize: binarize, straighten: straighten, adaptive: adaptive, joinPolys: joinPolys, clipData: clipData, layerOf: layerOf, mergeDashes: mergeDashes, extractVector: extractVector, traceBitmap: traceBitmap, buildDxf: buildDxf, buildSvg: buildSvg, buildGeoJson: buildGeoJson, zip: zip, PT_MM: PT_MM, otsu: otsu, aci: aci };
   if (typeof WorkerGlobalScope !== 'undefined' && root instanceof WorkerGlobalScope) { // 背景執行掃描描線
     root.onmessage = function (ev) {
       var m = ev.data, g = m.gray;
@@ -2245,13 +2328,17 @@ function getTracer(){
   }catch(e){tracer=false;}
   return tracer;
 }
+function cancelTrace(){ // 中止正在描線的背景工作，下次需要時再重新建立
+  if(tracer){try{tracer.terminate();}catch(e){}tracer=null;}
+  Object.keys(tracePend).forEach(function(k){var f=tracePend[k];delete tracePend[k];f({cancel:true});});
+}
 function traceSync(g,w,h,photo,opt){ if(photo)g=PDF2DXF.adaptive(g,w,h); var r=PDF2DXF.traceBitmap(g,w,h,opt); return {polys:r.polys,threshold:r.threshold,auto:r.auto,bridges:r.bridges,gapHint:r.gapHint}; }
 function traceAsync(g,w,h,photo,opt){
   var t=getTracer();
   if(!t) return tick().then(function(){return traceSync(g,w,h,photo,opt);});
-  return new Promise(function(res){
+  return new Promise(function(res,rej){
     var id=++traceSeq;
-    tracePend[id]=function(m){ res(m.error?traceSync(g,w,h,photo,opt):{polys:m.polys,threshold:m.threshold,auto:m.auto,bridges:m.bridges,gapHint:m.gapHint}); };
+    tracePend[id]=function(m){ if(m.cancel){rej({code:'cancelled'});return;} res(m.error?traceSync(g,w,h,photo,opt):{polys:m.polys,threshold:m.threshold,auto:m.auto,bridges:m.bridges,gapHint:m.gapHint}); };
     try{t.postMessage({id:id,gray:g,w:w,h:h,photo:photo,opt:opt});}catch(e){delete tracePend[id];res(traceSync(g,w,h,photo,opt));}
   });
 }
@@ -2496,9 +2583,13 @@ async function drawOverlay(){
       ctx.setLineDash(dsh?[7,4]:[]);
       var strokeCol=col==='#ffffff'?'#bbbbbb':col;
       ctx.strokeStyle=strokeCol;ctx.fillStyle=strokeCol;ctx.beginPath();
-      by[c].forEach(function(q){var a=q.pts;ctx.moveTo(a[0]*k,(p.h-a[1])*k);for(var i=2;i<a.length;i+=2)ctx.lineTo(a[i]*k,(p.h-a[i+1])*k);if(q.closed)ctx.closePath();});
-      if(isH){ctx.globalAlpha=0.35;ctx.fill();ctx.globalAlpha=1;}
-      else ctx.stroke();
+      var trace=function(q){var a=q.pts;ctx.moveTo(a[0]*k,(p.h-a[1])*k);for(var i=2;i<a.length;i+=2)ctx.lineTo(a[i]*k,(p.h-a[i+1])*k);if(q.closed)ctx.closePath();};
+      if(isH){ // 同一個填色的各圈一起畫，挖洞的地方才看得出來
+        ctx.globalAlpha=0.35;var grp={},ord=[];
+        by[c].forEach(function(q){var f=q.fid||('x'+ord.length);if(!grp[f]){grp[f]=[];ord.push(f);}grp[f].push(q);});
+        ord.forEach(function(f){ctx.beginPath();grp[f].forEach(trace);ctx.fill('evenodd');});
+        ctx.globalAlpha=1;
+      }else{by[c].forEach(trace);ctx.stroke();}
     });
     ctx.setLineDash([]);
     if(d.kind==='scan'&&p.scan&&p.scan.bridges&&p.scan.bridges.length){ctx.strokeStyle='#e0245e';ctx.lineWidth=1.5;p.scan.bridges.forEach(function(b){ctx.beginPath();ctx.arc(b[0]*k,(p.h-b[1])*k,6,0,6.2832);ctx.stroke();});}
@@ -2772,7 +2863,7 @@ async function convert(){
       var p=ps[i];
       if(cancelReq)throw {code:'cancelled'};
       setStatus($('status'),'轉換 '+p.file.name+' 第 '+p.n+' 頁（'+(i+1)+'/'+ps.length+'）…'+(i>0?'約剩 '+fmtEta((Date.now()-t0)/i*(ps.length-i)):''));await tick();
-      var d;try{d=await dataOf(p,o);}catch(e){failed.push(p.file.name+' 第 '+p.n+' 頁');continue;}
+      var d;try{d=await dataOf(p,o);}catch(e){if(cancelReq||(e&&e.code==='cancelled'))throw {code:'cancelled'};failed.push(p.file.name+' 第 '+p.n+' 頁');continue;}
       if(!d.polys.length&&!d.texts.length){failed.push(p.file.name+' 第 '+p.n+' 頁（沒有可轉出的內容）');continue;}
       updateChip(p);
       d.polys.forEach(function(q){var k=PDF2DXF.layerOf(q,dopt.layerMode).name;if(!dopt.hiddenLayers[k.toUpperCase()]){nPoly++;if(!layerSet[k])layerSet[k]=q;}});
@@ -3257,8 +3348,8 @@ $('cropClear').onclick=function(){if(cur){cur.crop=null;cropEnd();renderList();i
 $('warpBtn').onclick=function(){warp?warpEnd():warpStart();};$('warpCancel').onclick=warpEnd;$('warpApply').onclick=warpApply;$('warpReset').onclick=warpReset;
 $('calDist').oninput=calUpdate;$('calUnit').onchange=calUpdate;
 $('calPage').onclick=function(){calApply(false);};$('calAll').onclick=function(){calApply(true);};
-$('go').onclick=function(){if(busy)cancelReq=true;else convert();};
-$('goQuick').onclick=function(){if(busy)cancelReq=true;else convert();};
+$('go').onclick=function(){if(busy){cancelReq=true;cancelTrace();}else convert();};
+$('goQuick').onclick=function(){if(busy){cancelReq=true;cancelTrace();}else convert();};
 })();
 </script>
 </body>

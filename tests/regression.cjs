@@ -55,6 +55,21 @@ check('circle crossed by a line is still recovered as a circle',ccs.length===1&&
 var sq=[{pts:[10,10.4,60,10],closed:false,kind:'SCAN',color:0,w:0},{pts:[30,30,40,30,40,40,30,40],closed:true,kind:'SCAN',color:0,w:0,circle:[35,35,7]}];
 var stq=PDF2DXF.straighten(sq,1.5,3);check('straighten keeps detected circles',stq[1].circle&&stq[1].circle[2]===7&&stq[0].pts[1]===stq[0].pts[3]);
 `,ctx);
+vm.runInContext(`
+var FR={pts:[0,0,100,0,100,60,0,60],closed:true,kind:'F',color:0x00ff00,w:0,fid:7};
+function area(a){var s=0;for(var i=0,j=a.length/2-1;i<a.length/2;j=i++)s+=a[2*j]*a[2*i+1]-a[2*i]*a[2*j+1];return Math.abs(s)/2;}
+var fa=PDF2DXF.fillCut(FR,[[80,20,140,20,140,40,80,40]],[80,20,140,40],false);
+check('fill minus overlapping mask stays one closed area',fa.length===1&&fa[0].closed&&fa[0].fid===7&&Math.abs(area(fa[0].pts)-(6000-400))<1e-6);
+var fh=PDF2DXF.fillCut(FR,[[40,20,60,20,60,40,40,40]],[40,20,60,40],false);
+check('mask inside a fill becomes a hole',fh.length===2&&fh[1].closed&&fh[1].fid===7&&Math.abs(area(fh[1].pts)-400)<1e-6);
+var fi=PDF2DXF.fillCut(FR,[[50,-50,150,30,50,110]],[50,-50,150,110],true);
+check('fill clipped by a polygon stays closed',fi.length===1&&fi[0].closed&&area(fi[0].pts)>0&&area(fi[0].pts)<6000);
+check('fill fully covered by a mask is removed',PDF2DXF.fillCut(FR,[[-10,-10,110,-10,110,70,-10,70]],[-10,-10,110,70],false).length===0);
+var mgk=[];PDF2DXF.cutRings({pts:[0,0,100,0],closed:false,kind:'S',color:0,w:0},[[0,0,100,0,100,60,0,60]],[0,0,100,60],false,mgk,0.3);
+check('outline lying on the edge of a covering fill is kept',mgk.length===1&&mgk[0].pts.length===4);
+var mgi=[];PDF2DXF.cutRings({pts:[-20,30,120,30],closed:false,kind:'S',color:0,w:0},[[0,0,100,0,100,60,0,60]],[0,0,100,60],false,mgi,0.3);
+check('line under a covering fill is cut',mgi.length===2);
+`,ctx);
 new vm.Script(scripts.at(-1).at(2));
 console.log('PASS UI script syntax');
 

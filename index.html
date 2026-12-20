@@ -162,7 +162,7 @@ button{min-height:34px}
 <body>
 <header>
   <div class="hdr-left">
-    <h1><span data-i18n="title">PDF 轉 DXF 工程圖轉換</span><span class="ver-pill">v2.1</span></h1>
+    <h1><span data-i18n="title">PDF 轉 DXF 工程圖轉換</span><span class="ver-pill">v2.2</span></h1>
     <p data-i18n="subtitle">向量 PDF 直接取出線條與文字，掃描圖以中心線描圖。檔案只在這台裝置的瀏覽器內處理，不會上傳。</p>
   </div>
   <div class="hdr-right">
@@ -388,7 +388,8 @@ S_FF0000_W025=給水管,1
         <button id="rotCCW" class="sm">↺ 逆轉 90°</button>
         <button id="rotCW" class="sm">↻ 順轉 90°</button>
         <label style="flex:1 1 160px">微調傾角（°）<input type="range" id="deskewRange" min="-15" max="15" step="0.1" value="0"></label>
-        <label style="flex:0 1 82px">角度<input type="number" id="deskewNum" min="-15" max="15" step="0.1" value="0"></label>
+        <label style="flex:0 1 82px">角度<input type="number" id="deskewNum" min="-15" max="15" step="0.01" value="0"></label>
+        <button id="deskewAuto" class="sm">自動偵測傾角</button>
         <button id="rotReset" class="sm">重設 0°</button>
         <button id="rotCancel" class="sm">完成</button>
       </div>
@@ -445,7 +446,7 @@ S_FF0000_W025=給水管,1
 </main>
 
 <footer>
-  <span>PDF → DXF Engineering Converter <strong>v2.1</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
+  <span>PDF → DXF Engineering Converter <strong>v2.2</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
   <span>
     <a href="https://github.com/bowenlolz/pdf-dxf-converter" target="_blank" rel="noopener">GitHub</a> ·
     <a href="https://github.com/bowenlolz/pdf-dxf-converter/issues" target="_blank" rel="noopener" data-i18n="footIssue">問題回報</a>
@@ -870,9 +871,35 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
   }
 
   // gray: Uint8Array(w*h)，深色為線條。回傳像素座標折線（y 向下）
+  // 自動黑白門檻：先用 Otsu，再檢查背景與線條之間是否還有較淡的細線；
+  // 淡線不多時直接調高門檻保留，太多（陰影、光線不均）則維持 Otsu 並回報建議值
+  function autoThreshold(gray) {
+    var hist = new Uint32Array(256), n = gray.length, i;
+    for (i = 0; i < n; i++) hist[gray[i]]++;
+    var o = Math.min(otsu(gray), 200), res = { thr: o, otsu: o, faint: false, gain: 1, suggest: 0 };
+    var pk = o + 1, pv = 0;
+    for (i = o + 1; i < 256; i++) if (hist[i] > pv) { pv = hist[i]; pk = i; }
+    if (!pv) return res;
+    var j = pk; while (j > o && hist[j] > pv * 0.5) j--;
+    var sig = Math.max(1, (pk - j) / 1.18), t2 = Math.round(pk - Math.max(6 * sig, 20));
+    if (t2 <= o + 8) { if (sig > 12) res.uneven = true; return res; }
+    var n1 = 0, n2;
+    for (i = 0; i <= o; i++) n1 += hist[i];
+    n2 = n1; for (i = o + 1; i <= t2; i++) n2 += hist[i];
+    if (!n1) return res;
+    res.gain = n2 / n1;
+    if (res.gain > 1.12) { if (res.gain <= 2.5 && n2 / n <= 0.15) { res.thr = t2; res.faint = true; } else res.suggest = t2; }
+    return res;
+  }
   function traceBitmap(gray, w, h, opt) {
     opt = opt || {};
-    var thr = opt.threshold > 0 ? opt.threshold : Math.min(otsu(gray), 200);
+    var auto = opt.threshold > 0 ? (opt._auto || null) : autoThreshold(gray), thr = opt.threshold > 0 ? opt.threshold : auto.thr;
+    if (!(opt.threshold > 0) && auto.faint) { // 調高門檻前先比較：若碎線暴增（雜訊、紙紋）就維持 Otsu
+      var o1 = Object.assign({}, opt, { threshold: auto.otsu, _auto: null }), o2 = Object.assign({}, opt, { threshold: auto.thr, _auto: null });
+      var r1 = traceBitmap(gray, w, h, o1), r2 = traceBitmap(gray, w, h, o2);
+      if (r2.polys.length <= Math.max(r1.polys.length * 1.6, r1.polys.length + 20)) { r2.auto = auto; return r2; }
+      auto.faint = false; auto.suggest = auto.thr; auto.thr = auto.otsu; r1.auto = auto; return r1;
+    }
     var W = w + 2, Hh = h + 2, b = new Uint8Array(W * Hh), x, y, i;
     var fg = [];
     for (y = 0; y < h; y++) for (x = 0; x < w; x++) if (gray[y * w + x] <= thr) { i = (y + 1) * W + x + 1; b[i] = 1; fg.push(i); }
@@ -984,7 +1011,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       if (closed && flat.length >= 8) { flat.splice(-2); out.push({ pts: flat, closed: true }); }
       else if (!closed && flat.length >= 4) out.push({ pts: flat, closed: false });
     }
-    return { polys: out, threshold: thr };
+    return { polys: out, threshold: thr, auto: auto };
   }
 
   function simplify(pts, tol) { // Douglas-Peucker（非遞迴）
@@ -1324,7 +1351,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
   if (typeof WorkerGlobalScope !== 'undefined' && root instanceof WorkerGlobalScope) { // 背景執行掃描描線
     root.onmessage = function (ev) {
       var m = ev.data, g = m.gray;
-      try { if (m.photo) g = adaptive(g, m.w, m.h); var r = traceBitmap(g, m.w, m.h, m.opt); root.postMessage({ id: m.id, polys: r.polys, threshold: r.threshold }); }
+      try { if (m.photo) g = adaptive(g, m.w, m.h); var r = traceBitmap(g, m.w, m.h, m.opt); root.postMessage({ id: m.id, polys: r.polys, threshold: r.threshold, auto: r.auto }); }
       catch (e) { root.postMessage({ id: m.id, error: String(e && e.message || e) }); }
     };
   }
@@ -1605,6 +1632,30 @@ async function renderPageCanvas(p,scaleFactor){
   return outC;
 }
 
+function skewOf(polys){ // 由長直線估計圖面傾角（度，逆時針為正）；資料不足回傳 null
+  var N=481,bins=new Float64Array(N),tot=0;
+  polys.forEach(function(q){var a=q.pts;for(var i=0;i+3<a.length;i+=2){
+    var dx=a[i+2]-a[i],dy=a[i+3]-a[i+1],L=Math.hypot(dx,dy);if(L<15)continue;
+    var g=Math.atan2(dy,dx)*180/Math.PI;g=((g%90)+90)%90;if(g>45)g-=90;if(Math.abs(g)>12)continue;
+    bins[Math.round((g+12)/0.05)]+=L;tot+=L;}});
+  if(tot<300)return null;
+  var best=0,bi=-1,i,k;
+  for(i=3;i<N-3;i++){var s=0;for(k=-3;k<=3;k++)s+=bins[i+k];if(s>best){best=s;bi=i;}}
+  if(bi<0)return null;
+  var sw=0,sa=0;for(k=-6;k<=6;k++){var x=bi+k;if(x<0||x>=N)continue;sw+=bins[x];sa+=bins[x]*(x*0.05-12);}
+  if(sw<tot*0.25)return null;
+  return sa/sw;
+}
+function scanNotes(p,polys){ // 掃描描線的提醒：淡線、縮圖、傾斜
+  var s=p.scan,out='';if(!s)return out;
+  if(s.auto&&s.auto.faint)out+='已自動調高黑白門檻（'+s.threshold+'）以保留較淡的細線。';
+  else if(s.auto&&s.auto.suggest)out+='可能有較淡的線條未描出：建議勾選「照片模式」，或把「掃描黑白門檻」調到 '+s.auto.suggest+' 左右，再用「二值化」檢視核對。';
+  else if(s.auto&&s.auto.uneven)out+='背景明暗不均（陰影或翻拍），建議勾選「照片模式」再核對。';
+  if(s.down)out+='圖面超過 1,600 萬像素，已縮小為 '+Math.round(s.down*100)+'% 處理，細線可能變淡。';
+  var a=skewOf(polys);
+  if(a!==null&&Math.abs(a)>=0.3)out+='圖面傾斜約 '+a.toFixed(2)+'°，可在「旋轉／糾偏」按「自動偵測傾角」校正。';
+  return out;
+}
 async function scanOf(p,o){
   var deg=pageDeg(p),key=o.dpi+'/'+o.thr+'/'+o.tol+'/'+o.photo+'/'+o.repair+'/'+o.minSeg+'/'+deg.toFixed(2);
   if(p.scan&&p.scan.key===key) return p.scan.polys;
@@ -1612,7 +1663,8 @@ async function scanOf(p,o){
   var pending={key:key};p.scanPending=pending;
   var width=p.w,height=p.h;
   pending.promise=(async function(){
-  var s=(p.isImg?200:o.dpi)/72, lim=Math.sqrt(16e6/(p.w*p.h)); if(s>lim) s=lim;
+  var want=(p.isImg?200:o.dpi)/72, s=want, lim=Math.sqrt(16e6/(p.w*p.h)); if(s>lim) s=lim;
+  var down=s<want*0.999?s/want:0;
   var c=await renderPageCanvas(p,s);
   var ctx=c.getContext('2d',{willReadFrequently:true});
   var d=ctx.getImageData(0,0,c.width,c.height).data,g=new Uint8Array(c.width*c.height);
@@ -1624,7 +1676,7 @@ async function scanOf(p,o){
     var pts=a.pts.slice(); for(var k=0;k<pts.length;k+=2){pts[k]=pts[k]*sx;pts[k+1]=height-pts[k+1]*sy;}
     return {pts:pts,closed:a.closed,kind:'SCAN',color:0,w:0};
   });
-  if(p.scanPending===pending)p.scan={key:key,polys:polys,threshold:r.threshold};
+  if(p.scanPending===pending)p.scan={key:key,polys:polys,threshold:r.threshold,auto:o.photo?null:r.auto,down:down};
   return polys;
   })();
   try{return await pending.promise;}finally{if(p.scanPending===pending)p.scanPending=null;}
@@ -1639,13 +1691,13 @@ function getTracer(){
   }catch(e){tracer=false;}
   return tracer;
 }
-function traceSync(g,w,h,photo,opt){ if(photo)g=PDF2DXF.adaptive(g,w,h); var r=PDF2DXF.traceBitmap(g,w,h,opt); return {polys:r.polys,threshold:r.threshold}; }
+function traceSync(g,w,h,photo,opt){ if(photo)g=PDF2DXF.adaptive(g,w,h); var r=PDF2DXF.traceBitmap(g,w,h,opt); return {polys:r.polys,threshold:r.threshold,auto:r.auto}; }
 function traceAsync(g,w,h,photo,opt){
   var t=getTracer();
   if(!t) return tick().then(function(){return traceSync(g,w,h,photo,opt);});
   return new Promise(function(res){
     var id=++traceSeq;
-    tracePend[id]=function(m){ res(m.error?traceSync(g,w,h,photo,opt):{polys:m.polys,threshold:m.threshold}); };
+    tracePend[id]=function(m){ res(m.error?traceSync(g,w,h,photo,opt):{polys:m.polys,threshold:m.threshold,auto:m.auto}); };
     try{t.postMessage({id:id,gray:g,w:w,h:h,photo:photo,opt:opt});}catch(e){delete tracePend[id];res(traceSync(g,w,h,photo,opt));}
   });
 }
@@ -1885,7 +1937,7 @@ async function drawOverlay(){
     var segs=0,nc=0,na=0,nd=0,lay={};
     d.polys.forEach(function(q){var rk=PDF2DXF.layerOf(q,lm).name.toUpperCase();if(hiddenLayers[rk])return;segs+=q.pts.length/2-1;if(q.circle)nc++;else if(q.b)na++;if(q.dash)nd++;if(q.layer)lay[q.layer]=1;});
     var nl=Object.keys(lay).length,txtCnt=hiddenLayers['TEXT']?0:d.texts.length;
-    setStatus($('pvStatus'),(d.kind==='scan'?'掃描描線':'向量')+'：'+shownPoly.toLocaleString()+' 個線條物件（'+segs.toLocaleString()+' 段）、'+txtCnt.toLocaleString()+' 個文字。'+(hiddenPoly?'已隱藏 '+hiddenPoly.toLocaleString()+' 個物件。':'')+(nc||na?'圓 '+nc+'、含圓弧的線 '+na+'。':'')+(nd?'虛線 '+nd+'。':'')+(d.kind!=='scan'?(nl?'原圖層 '+nl+' 個。':'依顏色/線寬分層。'):'')+(viewMode==='mix'&&!splitOn?'桃紅色為轉換結果。':''));
+    setStatus($('pvStatus'),(d.kind==='scan'?'掃描描線':'向量')+'：'+shownPoly.toLocaleString()+' 個線條物件（'+segs.toLocaleString()+' 段）、'+txtCnt.toLocaleString()+' 個文字。'+(hiddenPoly?'已隱藏 '+hiddenPoly.toLocaleString()+' 個物件。':'')+(nc||na?'圓 '+nc+'、含圓弧的線 '+na+'。':'')+(nd?'虛線 '+nd+'。':'')+(d.kind!=='scan'?(nl?'原圖層 '+nl+' 個。':'依顏色/線寬分層。'):scanNotes(p,(p.scan&&p.scan.polys)||[]))+(viewMode==='mix'&&!splitOn?'桃紅色為轉換結果。':''));
     updateChip(p);
   } else {
     setStatus($('pvStatus'),'');
@@ -2009,6 +2061,19 @@ $('rotCW').onclick=function(){if(!cur)return;cur.rot=((cur.rot||0)+90)%360;apply
 $('rotReset').onclick=function(){if(!cur)return;cur.rot=0;cur.deskew=0;$('deskewRange').value=0;$('deskewNum').value=0;applyPageRot();};
 $('deskewRange').oninput=function(){$('deskewNum').value=this.value;};
 $('deskewRange').onchange=function(){if(!cur)return;cur.deskew=+this.value||0;applyPageRot();};
+$('deskewAuto').onclick=async function(){
+  var p=cur;if(!p)return;
+  if(kindOf(p)!=='scan'){$('rotMsg').textContent='自動偵測傾角只用於掃描圖與圖片；向量頁請直接用 90° 旋轉。';return;}
+  $('rotMsg').textContent='偵測傾角中…';
+  var polys;try{polys=await scanOf(p,opts());}catch(e){$('rotMsg').textContent='偵測失敗：無法描線。';return;}
+  if(cur!==p)return;
+  var a=skewOf(polys);
+  if(a===null){$('rotMsg').textContent='找不到足夠的長直線，無法判斷傾角，請手動微調。';return;}
+  if(Math.abs(a)<0.05){$('rotMsg').textContent='圖面已接近水平（傾斜 '+a.toFixed(2)+'°），不需調整。';return;}
+  var v=Math.max(-15,Math.min(15,Math.round(((p.deskew||0)+a)*100)/100));
+  $('deskewNum').value=v;$('deskewRange').value=v;p.deskew=v;applyPageRot();
+  $('rotMsg').textContent='偵測到傾斜 '+a.toFixed(2)+'°，已把微調角度設為 '+v+'°。可按「疊合」核對，不滿意可再按一次或手動調整。';
+};
 $('deskewNum').onchange=function(){if(!cur)return;var v=Math.max(-15,Math.min(15,+this.value||0));this.value=v;$('deskewRange').value=v;cur.deskew=v;applyPageRot();};
 
 /* ---------- 四角拉正 ---------- */

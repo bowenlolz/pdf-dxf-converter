@@ -31,6 +31,20 @@ check('GeoJSON check rejects TM coordinates as lon/lat',PDF2DXF.geoCheck([gs(goo
 var gj=JSON.parse(PDF2DXF.buildGeoJson([gs(good)],{epsg:'3826',unit:'m',wgs:true,layerMode:'single'},DXF_TPL));
 var c0=gj.features[0].geometry.coordinates[0];check('GeoJSON WGS84 output is valid lon/lat',Math.abs(c0[0]-121)<0.01&&Math.abs(c0[1]-24.406)<0.01&&!gj.crs);
 `,ctx);
+vm.runInContext(`
+var tri=[0,0,100,0,50,100],L0={pts:[-20,20,120,20],closed:false,kind:'S',color:0,w:0};
+var ci=[];PDF2DXF.cutRings(L0,[tri],[0,0,100,100],true,ci);
+check('polygon clip keeps the inside part',ci.length===1&&Math.abs(ci[0].pts[0]-10)<1e-6&&Math.abs(ci[0].pts[2]-90)<1e-6);
+var co=[];PDF2DXF.cutRings(L0,[tri],[0,0,100,100],false,co);
+check('polygon mask keeps the two outside parts',co.length===2&&Math.abs(co[0].pts[2]-10)<1e-6&&Math.abs(co[1].pts[0]-90)<1e-6);
+var cu=[];PDF2DXF.cutRings({pts:[40,10,60,10],closed:false,kind:'S',color:0,w:0,circle:null},[tri],[0,0,100,100],true,cu);
+check('line fully inside polygon clip is untouched',cu.length===1&&cu[0].pts.length===4);
+var cf=[];PDF2DXF.cutRings({pts:[200,10,300,10],closed:false,kind:'S',color:0,w:0},[tri],[0,0,100,100],true,cf);
+check('line outside polygon clip is removed',cf.length===0);
+var quad=[100,100,300,100,300,300,100,300],S=function(a){return {pts:a,closed:false,kind:'SCAN',color:0,w:0};};
+var pk=PDF2DXF.pickImageTrace([S([120,150,280,150]),S([50,50,90,50]),S([120,200.5,280,200.5]),S([90,250,200,250])],[{pts:[0,200,400,200],closed:false,kind:'S',color:0,w:0}],[quad],1.5);
+check('mixed page keeps only image-area traces not on vector lines',pk.length===1&&pk[0].pts[1]===150);
+`,ctx);
 new vm.Script(scripts.at(-1).at(2));
 console.log('PASS UI script syntax');
 

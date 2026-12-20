@@ -85,6 +85,18 @@ check('GeoJSON polygon has an inner ring with RFC 7946 winding',gf.length===2&&g
 var gr=PDF2DXF.geoRings([[[0,0],[10,0],[10,10],[0,10]],[[2,2],[8,2],[8,8],[2,8]],[[4,4],[6,4],[6,6],[4,6]],[[20,0],[30,0],[30,10],[20,10]]]);
 check('nested rings become outer, hole, and island',gr.length===3&&gr.filter(p=>p.length===2).length===1);
 `,ctx);
+vm.runInContext(`
+var vs={data:{w:842,h:595,polys:[{pts:[100,100,700,500],closed:false,kind:'S',color:0,w:0}],texts:[{x:100,y:100,h:10,str:'管線',rot:0,w:20}]},scale:100};
+['R2010','R2000'].forEach(function(v){
+  var dx=PDF2DXF.buildDxf([vs],{unit:'mm',layerMode:'single',ver:v,font:'msjh.ttc'},DXF_TPL);
+  var vp=dx.match(/\\*Active\\n 70\\n0\\n 10\\n0\\.0\\n 20\\n0\\.0\\n 11\\n1\\.0\\n 21\\n1\\.0\\n 12\\n([^\\n]+)\\n 22\\n([^\\n]+)\\n[\\s\\S]*?\\n 40\\n([^\\n]+)/);
+  var ex=dx.match(/\\$EXTMIN\\n 10\\n([^\\n]+)\\n 20\\n([^\\n]+)[\\s\\S]*?\\$EXTMAX\\n 10\\n([^\\n]+)\\n 20\\n([^\\n]+)/);
+  check(v+' opens on the whole drawing',vp&&ex&&Math.abs(+vp[1]-(+ex[1]+ +ex[3])/2)<1&&Math.abs(+vp[2]-(+ex[2]+ +ex[4])/2)<1&&+vp[3]>=(+ex[4]- +ex[2]));
+  check(v+' text style carries the font family name',/\\n  3\\nmsjh\\.ttc\\n  4\\n\\n1001\\nACAD\\n1000\\nMicrosoft JhengHei\\n1071\\n0\\n/.test(dx));
+});
+var dk=PDF2DXF.buildDxf([vs],{unit:'mm',layerMode:'single',ver:'R2010',font:'kaiu.ttf'},DXF_TPL);
+check('default font style has no family record',/\\n  3\\nkaiu\\.ttf\\n  4\\n\\n  0\\n/.test(dk));
+`,ctx);
 {
   const pill=(html.match(/class="ver-pill">(v[\d.]+)</)||[])[1],foot=(html.match(/<strong>(v[\d.]+)<\/strong>/)||[])[1];
   const sw=(fs.readFileSync(path.join(__dirname,'..','sw.js'),'utf8').match(/pdf-dxf-converter-(v[\d.]+)/)||[])[1];

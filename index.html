@@ -220,7 +220,7 @@ footer a:hover{text-decoration:underline}
 <body>
 <header>
   <div class="hdr-left">
-    <h1><svg width="22" height="18" viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1" y="1" width="20" height="16"/><path d="M12 17v-5h9M16 12v5"/></svg><span data-i18n="title">PDF 轉 DXF 工程圖轉換</span><span class="ver-pill">v2.11</span></h1>
+    <h1><svg width="22" height="18" viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1" y="1" width="20" height="16"/><path d="M12 17v-5h9M16 12v5"/></svg><span data-i18n="title">PDF 轉 DXF 工程圖轉換</span><span class="ver-pill">v2.12</span></h1>
     <p data-i18n="subtitle">向量 PDF 直接取出線條與文字，掃描圖以中心線描圖。檔案只在這台裝置的瀏覽器內處理，不會上傳。</p>
   </div>
   <div class="hdr-right">
@@ -306,9 +306,10 @@ footer a:hover{text-decoration:underline}
             </select>
           </label>
           <label><span data-i18n="fontLabel">文字字型</span>
-            <select id="font"><option value="kaiu.ttf">標楷體</option><option value="msjh.ttc">微軟正黑體</option><option value="mingliu.ttc">細明體</option><option value="shx">CAD 預設 SHX（txt + chineset）</option></select>
+            <select id="font"><option value="kaiu.ttf">標楷體</option><option value="msjh.ttc">微軟正黑體</option><option value="mingliu.ttc">新細明體</option><option value="pingfang">蘋方（Mac 專用）</option><option value="shx">CAD 預設 SHX（txt + chineset）</option></select>
           </label>
         </div>
+        <p class="hint" data-i18n="fontHint">Mac 版 AutoCAD 開標楷體會變亂碼、新細明體會缺字，請用微軟正黑體或蘋方。蘋方只有 Mac 有，檔案要給 Windows 使用者時不要選。</p>
         <label class="chk"><input type="checkbox" id="text" checked><span data-i18n="optText">文字轉為可編輯的 CAD 文字</span></label>
         <label class="chk"><input type="checkbox" id="tfit"><span data-i18n="optTfit">文字寬度對齊原圖</span></label>
         <label class="chk"><input type="checkbox" id="arc" checked><span data-i18n="optArc">圓與圓弧轉為真正的圓弧物件</span></label>
@@ -527,7 +528,7 @@ S_FF0000_W025=給水管,1
 </main>
 
 <footer>
-  <span>PDF → DXF Engineering Converter <strong>v2.11</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
+  <span>PDF → DXF Engineering Converter <strong>v2.12</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
   <span>
     <a href="https://github.com/bowenlolz/pdf-dxf-converter" target="_blank" rel="noopener">GitHub</a> ·
     <a href="https://github.com/bowenlolz/pdf-dxf-converter/issues" target="_blank" rel="noopener" data-i18n="footIssue">問題回報</a>
@@ -1682,7 +1683,11 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       ltr += base.replace('@@H@@', H()).replace('@@LTN@@', lt.name) + ' 73\n' + lt.v.length + '\n 40\n' + num(tot) + '\n' + pat;
     }
     var font = opt.font || 'kaiu.ttf', big = '';
+    // 字型同時寫檔名與字族名稱：電腦上沒有那個字型檔時，AutoCAD 會依字族名稱找替代字型（Mac 版靠這個才顯示得出中文）
+    var fam = { 'msjh.ttc': 'Microsoft JhengHei', 'mingliu.ttc': 'PMingLiU', 'pingfang': 'PingFang TC' }[font] || '';
     if (font === 'shx') { font = 'txt.shx'; big = 'chineset.shx'; }
+    if (font === 'pingfang') font = '';
+    if (fam) big += '\n1001\nACAD\n1000\n' + fam + '\n1071\n0';
     function fx(x) { return x.replace('@@SEED@@', (hd + 16).toString(16).toUpperCase()).replace('@@INS@@', String(ins)).replace('@@FONT@@', font).replace('@@BIG@@', big); }
     var pre = fx(T.pre);
     if (ex1 >= ex0 && ey1 >= ey0) { // 寫入實際圖面範圍，部分檢視器開檔時才會停在正確位置
@@ -1690,6 +1695,9 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
         .replace(/(\$EXTMAX\n 10\n)[^\n]+(\n 20\n)[^\n]+(\n 30\n)[^\n]+/, '$1' + num(ex1) + '$2' + num(ey1) + '$30')
         .replace(/(\$LIMMIN\n 10\n)[^\n]+(\n 20\n)[^\n]+/, '$1' + num(ex0) + '$2' + num(ey0))
         .replace(/(\$LIMMAX\n 10\n)[^\n]+(\n 20\n)[^\n]+/, '$1' + num(ex1) + '$2' + num(ey1));
+      // 開檔時的畫面直接對到整張圖（否則 AutoCAD 會停在原點附近，要自己縮放到實際範圍）
+      var vw = ex1 - ex0, vh = ey1 - ey0, vH = Math.max(vh, vw / 1.6) * 1.08 || 1;
+      pre = pre.replace(/(\*Active\n 70\n0\n 10\n0\.0\n 20\n0\.0\n 11\n1\.0\n 21\n1\.0\n 12\n)[^\n]+(\n 22\n)[^\n]+(\n[\s\S]*?\n 40\n)[^\n]+(\n 41\n)[^\n]+/, function (m0, a, b, c, d) { return a + num((ex0 + ex1) / 2) + b + num((ey0 + ey1) / 2) + c + num(vH) + d + '1.6'; });
     }
     return pre + ltr + fx(T.between) + lay + fx(T.mid) + ent.join('') + T.tail;
   }
@@ -2039,7 +2047,7 @@ var I18N={
     optText:'文字轉為可編輯的 CAD 文字',optTfit:'文字寬度對齊原圖',optArc:'圓與圓弧轉為真正的圓弧物件',
     optDashm:'共線的短線段合併為一條虛線',optJoin:'相接的線段接成聚合線，並刪除重複線',optPclip:'依 PDF 的裁切範圍與頁面邊界裁掉看不到的線',
     scanGroupTitle:'掃描圖／圖片描線選項',optStraight:'掃描線條拉正（近似水平、垂直的線對齊）',optPhoto:'照片模式：翻拍圖片有陰影或光線不均時勾選',optRepair:'修補 1 像素斷線（可能連接原本分開的線）',
-    dpiLabel:'掃描描線解析度',minSegLabel:'忽略短碎線（像素）',optScirc:'辨識圓形，輸出為 CIRCLE（人孔、圓管、圖號圈）',gapLabel:'斷線接合距離（像素）',gapAngLabel:'接合容許角度（度）',gapHint:'填 0 不接合。只接「兩端互相對準」的缺口，接合處在預覽以紅圈標示；虛線、剖面線不會接。描線的端點會比原線短約半個線寬，設定值請比目測的缺口再大幾個像素；門窗開口比接合距離大就不受影響。',advTitle:'進階參數與圖層對應表',
+    dpiLabel:'掃描描線解析度',fontHint:'Mac 版 AutoCAD 開標楷體會變亂碼、新細明體會缺字，請用微軟正黑體或蘋方。蘋方只有 Mac 有，檔案要給 Windows 使用者時不要選。',minSegLabel:'忽略短碎線（像素）',optScirc:'辨識圓形，輸出為 CIRCLE（人孔、圓管、圖號圈）',gapLabel:'斷線接合距離（像素）',gapAngLabel:'接合容許角度（度）',gapHint:'填 0 不接合。只接「兩端互相對準」的缺口，接合處在預覽以紅圈標示；虛線、剖面線不會接。描線的端點會比原線短約半個線寬，設定值請比目測的缺口再大幾個像素；門窗開口比接合距離大就不受影響。',advTitle:'進階參數與圖層對應表',
     tfLabel:'文字高度係數',thrLabel:'掃描黑白門檻（0 自動）',tolLabel:'描線簡化容差（像素）',
     tfHint:'文字高度係數：CAD 字高約為 PDF 字級的 0.72 倍。調門檻時可在預覽區切「二值化」即時核對。',
     lmapLabel:'圖層對應表（每行一筆：轉出的圖層名稱=新名稱,顏色號）',
@@ -2073,7 +2081,7 @@ var I18N={
     optText:'Convert text to editable CAD TEXT',optTfit:'Fit text width to original',optArc:'Reconstruct true CIRCLE / ARC entities',
     optDashm:'Merge collinear short dashes into dashed lines',optJoin:'Join connected segments into polylines & deduplicate',optPclip:'Clip geometry to PDF clip boxes & page bounds',
     scanGroupTitle:'Scan / Image Tracing Options',optStraight:'Orthogonal straighten (snap near H/V lines)',optPhoto:'Photo mode (adaptive threshold for uneven lighting)',optRepair:'Repair 1-pixel gaps (may join separate lines)',
-    dpiLabel:'Scan Trace DPI',minSegLabel:'Min Stroke Length (px)',optScirc:'Detect circles and export as CIRCLE',gapLabel:'Gap bridging distance (px)',gapAngLabel:'Bridging angle tolerance (deg)',gapHint:'0 turns it off. Only gaps whose two ends point at each other are bridged; bridges are marked with red rings in the preview. Dashed lines and hatching are left alone. Traced ends are about half a line width shorter than the ink, so set the distance a few pixels larger than the visible gap.',advTitle:'Advanced Parameters & Layer Mapping',
+    dpiLabel:'Scan Trace DPI',fontHint:'AutoCAD for Mac shows DFKai (標楷體) as garbage: and drops some PMingLiU glyphs: use Microsoft JhengHei or PingFang there. PingFang exists only on Mac.',minSegLabel:'Min Stroke Length (px)',optScirc:'Detect circles and export as CIRCLE',gapLabel:'Gap bridging distance (px)',gapAngLabel:'Bridging angle tolerance (deg)',gapHint:'0 turns it off. Only gaps whose two ends point at each other are bridged; bridges are marked with red rings in the preview. Dashed lines and hatching are left alone. Traced ends are about half a line width shorter than the ink, so set the distance a few pixels larger than the visible gap.',advTitle:'Advanced Parameters & Layer Mapping',
     tfLabel:'Text Height Factor',thrLabel:'Binarize Threshold (0=Auto)',tolLabel:'Simplify Tolerance (px)',
     tfHint:'Text height factor defaults to 0.72× PDF size. Switch preview to "Binarize" to tune threshold visually.',
     lmapLabel:'Layer Mapping (one per line: SourceLayer=NewName,ACI)',
@@ -3192,6 +3200,8 @@ $('presetReset').onclick=function(){
 };
 (function initSaved(){
   try{var o=JSON.parse(localStorage.getItem(SKEY)||'null');if(o)applySettingsObj(o);}catch(e){}
+  // Mac 版 AutoCAD 用標楷體會顯示成亂碼（實測 AutoCAD 2026 for Mac）：在 Mac 上第一次使用時改用微軟正黑體（實測字最齊，Windows 也內建），之後尊重使用者自己的選擇
+  try{if(/Mac/i.test(navigator.platform||navigator.userAgent)&&!localStorage.getItem('pdf2dxf.macfont')){localStorage.setItem('pdf2dxf.macfont','1');if($('font').value==='kaiu.ttf'){$('font').value='msjh.ttc';saveSettings();}}}catch(e){}
   syncOptionStates();renderPresets();applyLang();
 })();
 

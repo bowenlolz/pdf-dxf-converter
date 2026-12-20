@@ -163,7 +163,7 @@ button{min-height:34px}
 <body>
 <header>
   <div class="hdr-left">
-    <h1><span data-i18n="title">PDF 轉 DXF 工程圖轉換</span><span class="ver-pill">v2.3</span></h1>
+    <h1><span data-i18n="title">PDF 轉 DXF 工程圖轉換</span><span class="ver-pill">v2.4</span></h1>
     <p data-i18n="subtitle">向量 PDF 直接取出線條與文字，掃描圖以中心線描圖。檔案只在這台裝置的瀏覽器內處理，不會上傳。</p>
   </div>
   <div class="hdr-right">
@@ -451,7 +451,7 @@ S_FF0000_W025=給水管,1
 </main>
 
 <footer>
-  <span>PDF → DXF Engineering Converter <strong>v2.3</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
+  <span>PDF → DXF Engineering Converter <strong>v2.4</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
   <span>
     <a href="https://github.com/bowenlolz/pdf-dxf-converter" target="_blank" rel="noopener">GitHub</a> ·
     <a href="https://github.com/bowenlolz/pdf-dxf-converter/issues" target="_blank" rel="noopener" data-i18n="footIssue">問題回報</a>
@@ -583,7 +583,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
           break;
         case OPS.paintFormXObjectEnd: if (stack.length) { var s2 = stack.pop(); ctm = s2[0]; gs = s2[1]; } break;
         case OPS.setLineWidth: gs.lw = a[0]; break;
-        case OPS.setDash: gs.dash = !!(a[0] && a[0].length); gs.da = gs.dash ? Array.prototype.slice.call(a[0]) : null; break;
+        case OPS.setDash: gs.dash = !!(a[0] && a[0].length) && Array.prototype.reduce.call(a[0], function (s, v) { return s + v; }, 0) > 1e-6; gs.da = gs.dash ? Array.prototype.slice.call(a[0]) : null; break;
         case OPS.beginMarkedContent: mc.push(null); break;
         case OPS.beginMarkedContentProps:
           var pr = a && a[0] === 'OC' && a[1] ? a[1] : null, ent = null;
@@ -624,7 +624,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
         var m = mul(vp.transform, it.transform);
         var h = Math.hypot(m[2], m[3]);
         if (!(h > 0) || !isFinite(h + m[4] + m[5] + m[0] + m[1])) continue;
-        var tx = { x: m[4], y: H - m[5], h: h, rot: Math.atan2(-m[1], m[0]) * 180 / Math.PI, str: it.str.replace(/[\r\n\t]+/g, ' '), w: it.width > 0 ? it.width : 0, eol: !!it.hasEOL };
+        var tx = { x: m[4], y: H - m[5], h: h, rot: Math.atan2(-m[1], m[0]) * 180 / Math.PI, str: it.str.replace(/[\r\n\t]+/g, ' ').replace(/[\u2E80-\u2EF3\u2F00-\u2FD5]/g, function (ch) { return RADICALS[ch] || ch.normalize('NFKC'); }).replace(/[\u2010\u2011]/g, '-'), w: it.width > 0 ? it.width : 0, eol: !!it.hasEOL };
         if (!opt.noClip && (tx.x < -1 || tx.y < -1 || tx.x > W + 1 || tx.y > H + 1)) continue;
         var pv = texts[texts.length - 1];
         if (pv && !opt.noTextMerge && !pv.eol && pv.w > 0 && Math.abs(pv.rot - tx.rot) < 0.5 && Math.abs(pv.h - tx.h) < 0.03 * pv.h) { // 同一行的片段併回一行
@@ -798,6 +798,8 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
   }
 
   /* ---------- 框選範圍：只保留矩形內的線條 ---------- */
+  // PDF 字型常把一般漢字對應到「部首」字元（例如 ⻑、⼯），CAD 字型多半沒有這些字，轉回一般漢字
+  var RADICALS = {'\u2ED1': '長', '\u2EC4': '西', '\u2ED8': '青', '\u2EDD': '食', '\u2EE4': '鬼', '\u2EE8': '麦', '\u2EE9': '黄', '\u2EEC': '齐', '\u2EED': '歯', '\u2EEF': '竜', '\u2EF2': '亀', '\u2EC1': '虎', '\u2EC5': '见', '\u2EC6': '角', '\u2ED4': '门', '\u2ED7': '雨', '\u2ED9': '韦', '\u2EDA': '页', '\u2EDB': '风', '\u2EDC': '飞', '\u2EE2': '马', '\u2EE3': '骨', '\u2EE5': '鱼', '\u2EE6': '鸟', '\u2EE7': '卤', '\u2EF0': '龙', '\u2EA0': '民', '\u2EA9': '王', '\u2ECA': '足'};
   function rectOf(a) { // 軸向矩形回傳 [x0,y0,x1,y1]，否則 null
     var n = a.length / 2; if (n === 5 && Math.abs(a[0] - a[8]) < 1e-6 && Math.abs(a[1] - a[9]) < 1e-6) n = 4;
     if (n !== 4) return null;
@@ -819,7 +821,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       function add(sx, sy, ex, ey, cont) {
         if (Math.abs(sx - ex) < 1e-9 && Math.abs(sy - ey) < 1e-9) return;
         if (cur && cont) cur.pts.push(ex, ey);
-        else { cur = { pts: [sx, sy, ex, ey], closed: false, kind: p.kind, color: p.color, w: p.w, dash: p.dash, dp: p.dp, layer: p.layer }; pieces.push(cur); }
+        else { cur = { pts: [sx, sy, ex, ey], closed: false, kind: p.kind, color: p.color, w: p.w, dash: p.dash, dp: p.dp, layer: p.layer }; if (p.fs) cur.fs = true; pieces.push(cur); }
       }
       for (i = 0; i < m - 1; i++) {
         var ax = pts[2 * i], ay = pts[2 * i + 1], bx = pts[2 * i + 2], by = pts[2 * i + 3], dx = bx - ax, dy = by - ay, t0 = 0, t1 = 1, ok = true;
@@ -856,7 +858,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       if (!ok) { cur = null; continue; }
       var sx = ax + t0 * dx, sy = ay + t0 * dy, ex = ax + t1 * dx, ey = ay + t1 * dy;
       if (cur && t0 === 0) cur.pts.push(ex, ey);
-      else { cur = { pts: [sx, sy, ex, ey], closed: false, kind: p.kind, color: p.color, w: p.w, dash: p.dash, dp: p.dp, layer: p.layer }; out.push(cur); }
+      else { cur = { pts: [sx, sy, ex, ey], closed: false, kind: p.kind, color: p.color, w: p.w, dash: p.dash, dp: p.dp, layer: p.layer }; if (p.fs) cur.fs = true; out.push(cur); }
       if (t1 < 1) cur = null;
     }
   }
@@ -2676,11 +2678,19 @@ function hoverSnap(e){
 }
 
 /* 鍵盤快捷鍵 */
+// 窄螢幕開啟工具面板時，把面板捲到畫面頂端，讓下方的圖面留在可見範圍
+['cal','geo','crop','warp','originPanel','rotPanel'].forEach(function(id){
+  var el=$(id);if(!el||!window.MutationObserver)return;
+  new MutationObserver(function(){if(!el.hidden&&window.innerWidth<980){try{el.scrollIntoView({block:'start',behavior:'smooth'});}catch(e){}}}).observe(el,{attributes:true,attributeFilter:['hidden']});
+});
+var kbFocus=false;
+document.addEventListener('pointerdown',function(){kbFocus=false;},true);
 document.addEventListener('keydown',function(e){
+  if(e.key==='Tab')kbFocus=true;
   var tag=(document.activeElement&&document.activeElement.tagName)||'';
   if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT')return;
   if(e.key==='Escape'){endTools();return;}
-  if(e.key===' '&&(tag==='BUTTON'||tag==='A'||tag==='SUMMARY'))return; // 焦點在按鈕上時，空白鍵保留給按鈕
+  if(e.key===' '&&(tag==='BUTTON'||tag==='A'||tag==='SUMMARY')&&kbFocus)return; // 用 Tab 移到按鈕上時空白鍵觸發按鈕；滑鼠點過的按鈕不搶空白鍵
   if(e.key===' '&&cur){e.preventDefault();spaceDown=true;view.classList.add('panning');return;}
   if(!cur)return;
   if(e.key==='1')setView('src');
@@ -2688,7 +2698,7 @@ document.addEventListener('keydown',function(e){
   else if(e.key==='3')setView('out');
   else if(e.key==='4'&&!$('vBin').hidden)setView('bin');
 });
-document.addEventListener('keyup',function(e){if(e.key===' '){spaceDown=false;if(!drag)view.classList.remove('panning');}});
+document.addEventListener('keyup',function(e){if(e.key===' '){if(spaceDown)e.preventDefault();spaceDown=false;if(!drag)view.classList.remove('panning');}});
 
 function parseMap(){
   var m={};

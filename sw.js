@@ -1,5 +1,5 @@
 /* PDF→DXF 離線快取 Service Worker */
-var CACHE = 'pdf-dxf-converter-v2.10';
+var CACHE = 'pdf-dxf-converter-v2.11';
 var ASSETS = [
   './',
   './index.html',

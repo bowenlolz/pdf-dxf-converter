@@ -220,7 +220,7 @@ footer a:hover{text-decoration:underline}
 <body>
 <header>
   <div class="hdr-left">
-    <h1><svg width="22" height="18" viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1" y="1" width="20" height="16"/><path d="M12 17v-5h9M16 12v5"/></svg><span data-i18n="title">PDF 轉 DXF 工程圖轉換</span><span class="ver-pill">v2.10</span></h1>
+    <h1><svg width="22" height="18" viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1" y="1" width="20" height="16"/><path d="M12 17v-5h9M16 12v5"/></svg><span data-i18n="title">PDF 轉 DXF 工程圖轉換</span><span class="ver-pill">v2.11</span></h1>
     <p data-i18n="subtitle">向量 PDF 直接取出線條與文字，掃描圖以中心線描圖。檔案只在這台裝置的瀏覽器內處理，不會上傳。</p>
   </div>
   <div class="hdr-right">
@@ -527,7 +527,7 @@ S_FF0000_W025=給水管,1
 </main>
 
 <footer>
-  <span>PDF → DXF Engineering Converter <strong>v2.10</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
+  <span>PDF → DXF Engineering Converter <strong>v2.11</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
   <span>
     <a href="https://github.com/bowenlolz/pdf-dxf-converter" target="_blank" rel="noopener">GitHub</a> ·
     <a href="https://github.com/bowenlolz/pdf-dxf-converter/issues" target="_blank" rel="noopener" data-i18n="footIssue">問題回報</a>
@@ -579,7 +579,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     function pushClipped(q, cl) {
       if (opt.noClip) { polys.push(q); return; }
       var x0 = cl[0] - 0.05, y0 = cl[1] - 0.05, x1 = cl[2] + 0.05, y1 = cl[3] + 0.05, tmp = [];
-      if (q.kind === 'F' && q.closed && !q.circle && q.pts.length >= 6) tmp = fillCut(q, [[x0, y0, x1, y0, x1, y1, x0, y1]], [x0, y0, x1, y1], true); // 填色被裁切後仍是封閉的面
+      if (q.kind === 'F' && q.closed && !q.circle && q.pts.length >= 6) tmp = fillClipRect(q, x0, y0, x1, y1); // 填色被裁切後仍是封閉的面
       else clipPoly(q, x0, y0, x1, y1, tmp);
       if (!gs.cps) { for (var c0 = 0; c0 < tmp.length; c0++) polys.push(tmp[c0]); return; }
       for (var c = 0; c < gs.cps.length && tmp.length; c++) { var t2 = []; for (var k = 0; k < tmp.length; k++) { var tq = tmp[k]; if (tq.kind === 'F' && tq.closed && tq.pts.length >= 6) { var fc2 = fillCut(tq, gs.cps[c].rings, gs.cps[c].bb, true); for (var k3 = 0; k3 < fc2.length; k3++) t2.push(fc2[k3]); } else cutRings(tq, gs.cps[c].rings, gs.cps[c].bb, true, t2); } tmp = t2; }
@@ -1091,6 +1091,31 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     if (!touched) { out.push(p); return; }
     for (i = 0; i < pieces.length; i++) out.push(pieces[i]);
   }
+  // 填色被矩形裁切（Sutherland–Hodgman）：邊剛好貼在矩形邊上也不會出錯，結果一定是封閉的面
+  function fillClipRect(p, x0, y0, x1, y1) {
+    var a = p.pts, n = a.length / 2, i, allIn = true;
+    for (i = 0; i < n && allIn; i++) allIn = a[2 * i] >= x0 && a[2 * i] <= x1 && a[2 * i + 1] >= y0 && a[2 * i + 1] <= y1;
+    if (allIn) return [p];
+    var cur = []; for (i = 0; i < n; i++) cur.push([a[2 * i], a[2 * i + 1]]);
+    var edges = [[0, x0, 1], [0, x1, -1], [1, y0, 1], [1, y1, -1]];
+    for (var e = 0; e < 4 && cur.length; e++) {
+      var ax = edges[e][0], v = edges[e][1], sg = edges[e][2], nx = [];
+      for (i = 0; i < cur.length; i++) {
+        var A = cur[i], B = cur[(i + 1) % cur.length], ia = (A[ax] - v) * sg >= 0, ib = (B[ax] - v) * sg >= 0;
+        if (ia) nx.push(A);
+        if (ia !== ib) { var t = (v - A[ax]) / (B[ax] - A[ax]), q = [A[0] + t * (B[0] - A[0]), A[1] + t * (B[1] - A[1])]; q[ax] = v; nx.push(q); }
+      }
+      cur = nx;
+    }
+    var out = [];
+    for (i = 0; i < cur.length; i++) { var pv = out.length ? [out[out.length - 2], out[out.length - 1]] : null; if (!pv || Math.abs(pv[0] - cur[i][0]) > 1e-9 || Math.abs(pv[1] - cur[i][1]) > 1e-9) out.push(cur[i][0], cur[i][1]); }
+    if (out.length >= 4 && Math.abs(out[0] - out[out.length - 2]) < 1e-9 && Math.abs(out[1] - out[out.length - 1]) < 1e-9) out.length -= 2;
+    if (out.length < 6) return [];
+    var ar = 0; for (i = 0; i < out.length; i += 2) { var k = (i + 2) % out.length; ar += out[i] * out[k + 1] - out[k] * out[i + 1]; }
+    if (Math.abs(ar) < 1e-9) return [];
+    var q2 = { pts: out, closed: true, kind: p.kind, color: p.color, w: p.w, dash: p.dash, dp: p.dp, layer: p.layer }; if (p.fid) q2.fid = p.fid; if (p.fs) q2.fs = true;
+    return [q2];
+  }
   // 填色與多邊形的交集（inside=true，裁切）或差集（false，被白色遮住）：把兩邊留下的邊界片段接回封閉外框
   function fillCut(p, rings, bb, inside) {
     var a = []; cutRings(p, rings, bb, inside, a);
@@ -1182,7 +1207,10 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
   }
   function clipData(polys, texts, r) {
     var x0 = Math.min(r[0], r[2]), x1 = Math.max(r[0], r[2]), y0 = Math.min(r[1], r[3]), y1 = Math.max(r[1], r[3]), out = [];
-    polys.forEach(function (p) { clipPoly(p, x0, y0, x1, y1, out); });
+    polys.forEach(function (p) {
+      if (p.kind === 'F' && p.closed && p.pts.length >= 6) { var f = fillClipRect(p, x0, y0, x1, y1); for (var i = 0; i < f.length; i++) out.push(f[i]); } // 填色被框選範圍切到後仍是封閉的面
+      else clipPoly(p, x0, y0, x1, y1, out);
+    });
     return { polys: out, texts: texts.filter(function (t) { return t.x >= x0 && t.x <= x1 && t.y >= y0 && t.y <= y1; }) };
   }
 
@@ -1720,6 +1748,16 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
         var sw = p.w > 0 ? Math.max(p.w * (sheets[s].scale || 1) / ({ mm: 1, cm: 10, m: 1000 }[opt.unit] || 1), defaultSw * 0.4) : defaultSw;
         var dash = p.dash ? ' stroke-dasharray="' + (p.dp || [8.5, 4.25]).map(function (x) { return num(x * k); }).join(' ') + '"' : '';
         var arr = addG(ln);
+        if (opt.hatch && p.kind === 'F' && p.closed && p.fid) { // 同一個填色的各圈合成一個路徑，用 evenodd 才挖得出洞
+          var gd = '', e2 = i;
+          while (e2 < d.polys.length && d.polys[e2].fid === p.fid && d.polys[e2].kind === 'F' && d.polys[e2].closed) {
+            var gp = d.polys[e2].pts;
+            for (var j2 = 0; j2 < gp.length; j2 += 2) { var gx = TX(gp[j2], gp[j2 + 1]), gy = TY(gp[j2], gp[j2 + 1]); upd(gx, gy); gd += (j2 === 0 ? 'M' : 'L') + num(gx) + ' ' + num(gy); }
+            gd += 'Z'; e2++;
+          }
+          arr.push('<path d="' + gd + '" fill="' + col + '" fill-rule="evenodd" stroke="' + col + '" stroke-width="' + num(sw) + '" stroke-linejoin="round"/>');
+          i = e2 - 1; continue;
+        }
         if (p.circle) {
           var cx = TX(p.circle[0], p.circle[1]), cy = TY(p.circle[0], p.circle[1]), rr = p.circle[2] * k;
           upd(cx - rr, cy - rr); upd(cx + rr, cy + rr);
@@ -1893,6 +1931,21 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     }
     return '';
   }
+  // 把一組環分成「外圈＋洞」：被奇數個環包住的是洞，歸給包住它的最小外圈
+  function geoRings(rings) {
+    function sarea(r) { var s = 0; for (var i = 0, j = r.length - 1; i < r.length; j = i++) s += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return s / 2; }
+    function inside(pt, r) { var c = false; for (var i = 0, j = r.length - 1; i < r.length; j = i++) { if ((r[i][1] > pt[1]) !== (r[j][1] > pt[1]) && pt[0] < (r[j][0] - r[i][0]) * (pt[1] - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; } return c; }
+    var info = rings.map(function (r) { return { r: r, a: Math.abs(sarea(r)), depth: 0, holes: [] }; }).filter(function (o) { return o.a > 0; });
+    info.forEach(function (o) { info.forEach(function (q) { if (q !== o && q.a > o.a && inside(o.r[0], q.r)) o.depth++; }); });
+    function wind(r, ccw) { var c = r.slice(); if ((sarea(c) > 0) !== ccw) c.reverse(); c.push(c[0]); return c; }
+    var outers = info.filter(function (o) { return o.depth % 2 === 0; });
+    info.forEach(function (o) {
+      if (o.depth % 2 === 0) return;
+      var best = null; outers.forEach(function (q) { if (q.depth === o.depth - 1 && q.a > o.a && inside(o.r[0], q.r) && (!best || q.a < best.a)) best = q; });
+      if (best) best.holes.push(o);
+    });
+    return outers.map(function (o) { return [wind(o.r, true)].concat(o.holes.map(function (h) { return wind(h.r, false); })); });
+  }
   function buildGeoJson(sheets, opt, tpl) {
     var map = opt.layerMap || {}, hid = opt.hiddenLayers || {}, acip = tpl && tpl.aci ? tpl.aci : null;
     var features = [], offX = 0, anyGeo = false, tf = opt.textFactor || 0.72, wgs = !!(opt.wgs && TM_EPSG[+opt.epsg]);
@@ -1906,6 +1959,20 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
         var mp = map[rk], ln = (mp && mp.name) ? mp.name : raw.name;
         var colHex = (mp && mp.aci && acip && acip[mp.aci]) ? hex6(acip[mp.aci]) : hex6(p.color);
         var coords = [];
+        if (p.kind === 'F' && p.closed && p.fid) { // 同一個填色的各圈：外圈逆時針、內圈（洞）順時針，符合 RFC 7946
+          var rings = [], e3 = i;
+          while (e3 < d.polys.length && d.polys[e3].fid === p.fid && d.polys[e3].kind === 'F' && d.polys[e3].closed) {
+            var q3 = d.polys[e3], rc = [];
+            if (q3.circle) for (var a3 = 0; a3 < 64; a3++) rc.push(TP(q3.circle[0] + q3.circle[2] * Math.cos(a3 * Math.PI / 32), q3.circle[1] + q3.circle[2] * Math.sin(a3 * Math.PI / 32)));
+            else for (var j3 = 0; j3 < q3.pts.length; j3 += 2) rc.push(TP(q3.pts[j3], q3.pts[j3 + 1]));
+            if (rc.length >= 3) rings.push(rc);
+            e3++;
+          }
+          i = e3 - 1;
+          var polysOut = geoRings(rings);
+          if (polysOut.length) features.push({ type: 'Feature', geometry: polysOut.length === 1 ? { type: 'Polygon', coordinates: polysOut[0] } : { type: 'MultiPolygon', coordinates: polysOut }, properties: { layer: ln, color: '#' + colHex, kind: p.kind, dash: false, width_mm: 0 } });
+          continue;
+        }
         if (p.circle) {
           for (var a = 0; a <= 64; a++) {
             var th = a * 2 * Math.PI / 64;
@@ -1938,7 +2005,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     return JSON.stringify(gj, null, 2);
   }
 
-  root.PDF2DXF = { fillCut: fillCut, inRings: inRings, cutRings: cutRings, pickImageTrace: pickImageTrace, bridgeGaps: bridgeGaps, fitCircle: fitCircle, toWgs84: toWgs84, geoCheck: geoCheck, fitGeo: fitGeo, sheetXform: sheetXform, rotateData: rotateData, binarize: binarize, straighten: straighten, adaptive: adaptive, joinPolys: joinPolys, clipData: clipData, layerOf: layerOf, mergeDashes: mergeDashes, extractVector: extractVector, traceBitmap: traceBitmap, buildDxf: buildDxf, buildSvg: buildSvg, buildGeoJson: buildGeoJson, zip: zip, PT_MM: PT_MM, otsu: otsu, aci: aci };
+  root.PDF2DXF = { fillClipRect: fillClipRect, geoRings: geoRings, fillCut: fillCut, inRings: inRings, cutRings: cutRings, pickImageTrace: pickImageTrace, bridgeGaps: bridgeGaps, fitCircle: fitCircle, toWgs84: toWgs84, geoCheck: geoCheck, fitGeo: fitGeo, sheetXform: sheetXform, rotateData: rotateData, binarize: binarize, straighten: straighten, adaptive: adaptive, joinPolys: joinPolys, clipData: clipData, layerOf: layerOf, mergeDashes: mergeDashes, extractVector: extractVector, traceBitmap: traceBitmap, buildDxf: buildDxf, buildSvg: buildSvg, buildGeoJson: buildGeoJson, zip: zip, PT_MM: PT_MM, otsu: otsu, aci: aci };
   if (typeof WorkerGlobalScope !== 'undefined' && root instanceof WorkerGlobalScope) { // 背景執行掃描描線
     root.onmessage = function (ev) {
       var m = ev.data, g = m.gray;
@@ -2214,6 +2281,7 @@ async function analyseAll(){
     await tick();
   }
 }
+function freePage(p){try{if(p&&p.page&&p.page.cleanup)p.page.cleanup();}catch(e){}}
 async function vecOf(p){
   if(p.isImg) return p.vec;
   var key=($('pclip').checked?'c':'n')+($('white').checked?'w':'k'); p.vecs=p.vecs||{};
@@ -2221,6 +2289,7 @@ async function vecOf(p){
     var v=await PDF2DXF.extractVector(p.page,pdfjsLib,{oc:p.file.oc,noClip:key[0]==='n',keepWhite:key[1]==='k',noWide:true}); // 寬線還原尚未在實際圖面驗證有效，先停用
     var seg=0; for(var i=0;i<v.polys.length&&seg<60;i++) seg+=v.polys[i].pts.length/2-1;
     p.auto=(seg<40&&v.images>0)?'scan':'vector'; p.vecs[key]=v;
+    freePage(p); // 分析時解開的圖片很佔記憶體（A1 掃描一頁上百 MB），用完就還
   }
   p.vec=p.vecs[key];
   return p.vec;
@@ -2245,7 +2314,7 @@ async function renderPageCanvas(p,scaleFactor){
   srcC.width=Math.max(1,Math.floor(bw));srcC.height=Math.max(1,Math.floor(bh));
   var sctx=srcC.getContext('2d',{willReadFrequently:true});sctx.fillStyle='#fff';sctx.fillRect(0,0,srcC.width,srcC.height);
   if(p.isImg) sctx.drawImage(p.src,0,0,srcC.width,srcC.height);
-  else await p.page.render({canvasContext:sctx,viewport:p.page.getViewport({scale:scaleFactor})}).promise;
+  else{await p.page.render({canvasContext:sctx,viewport:p.page.getViewport({scale:scaleFactor})}).promise;freePage(p);}
   var d=((deg||0)%360+360)%360;
   if(d<1e-6||Math.abs(d-360)<1e-6) return srcC;
   var dm=rotDims(srcC.width,srcC.height,d),outC=document.createElement('canvas');
@@ -2872,6 +2941,7 @@ async function convert(){
       if(fmt==='geojson'){var gerr=PDF2DXF.geoCheck([sh],dopt);if(gerr){geoWhy[gerr]=1;failed.push(p.file.name+' 第 '+p.n+' 頁（座標檢查未通過）');continue;}}
       if(outputMode==='merge') sheets.push(sh);
       else outFiles.push({name:base(p.file.name)+(p.file.pages.length>1?'_P'+('00'+p.n).slice(-3):'')+ext,data:enc.encode(buildOutput([sh],dopt,fmt))});
+      if(p!==cur){p.scan=null;freePage(p);} // 轉完的頁面不留描線結果，多頁大圖才不會越轉越吃記憶體
       $('prog').value=(i+1)/ps.length;
     }
     if(sheets.length) outFiles.push({name:base(ps[0].file.name)+(files.length>1||ps.length>1?'_合併':'')+ext,data:enc.encode(buildOutput(sheets,dopt,fmt))});

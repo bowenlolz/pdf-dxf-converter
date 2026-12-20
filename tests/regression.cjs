@@ -70,6 +70,21 @@ check('outline lying on the edge of a covering fill is kept',mgk.length===1&&mgk
 var mgi=[];PDF2DXF.cutRings({pts:[-20,30,120,30],closed:false,kind:'S',color:0,w:0},[[0,0,100,0,100,60,0,60]],[0,0,100,60],false,mgi,0.3);
 check('line under a covering fill is cut',mgi.length===2);
 `,ctx);
+vm.runInContext(`
+var CF={pts:[0,0,100,0,100,60,0,60],closed:true,kind:'F',color:0x00ff00,w:0,fid:3},CH={pts:[40,0,80,0,80,30,40,30],closed:true,kind:'F',color:0x00ff00,w:0,fid:3};
+var cd=PDF2DXF.clipData([CF,CH,{pts:[-10,30,200,30],closed:false,kind:'S',color:0,w:0}],[],[50,0,150,100]).polys,cdf=cd.filter(p=>p.kind==='F');
+check('crop keeps fills as closed areas',cdf.length===2&&cdf.every(p=>p.closed&&p.fid===3)&&Math.abs(area(cdf[0].pts)-3000)<1e-6&&Math.abs(area(cdf[1].pts)-900)<1e-6);
+check('fill entirely outside the crop is removed',PDF2DXF.clipData([CF],[],[200,200,300,300]).polys.length===0);
+var hs={data:{w:200,h:100,polys:[CF,{pts:[20,20,40,20,40,40,20,40],closed:true,kind:'F',color:0x00ff00,w:0,fid:3},{pts:[150,10,180,10,180,40,150,40],closed:true,kind:'F',color:0xff0000,w:0,fid:4}],texts:[]},scale:100};
+var ho={unit:'mm',layerMode:'single',hatch:true};
+var svg=PDF2DXF.buildSvg([hs],ho,DXF_TPL),eo=svg.match(/<path d="[^"]+" fill="#[0-9A-Fa-f]{6}" fill-rule="evenodd"/g)||[];
+check('SVG writes a fill and its hole as one even-odd path',eo.length===2&&(eo[0].match(/M/g)||[]).length===2&&(eo[1].match(/M/g)||[]).length===1);
+var gf=JSON.parse(PDF2DXF.buildGeoJson([hs],ho,DXF_TPL)).features.filter(f=>f.geometry.type==='Polygon');
+function sa(r){var s=0;for(var i=0;i+1<r.length;i++)s+=r[i][0]*r[i+1][1]-r[i+1][0]*r[i][1];return s/2;}
+check('GeoJSON polygon has an inner ring with RFC 7946 winding',gf.length===2&&gf[0].geometry.coordinates.length===2&&sa(gf[0].geometry.coordinates[0])>0&&sa(gf[0].geometry.coordinates[1])<0&&gf[1].geometry.coordinates.length===1);
+var gr=PDF2DXF.geoRings([[[0,0],[10,0],[10,10],[0,10]],[[2,2],[8,2],[8,8],[2,8]],[[4,4],[6,4],[6,6],[4,6]],[[20,0],[30,0],[30,10],[20,10]]]);
+check('nested rings become outer, hole, and island',gr.length===3&&gr.filter(p=>p.length===2).length===1);
+`,ctx);
 {
   const pill=(html.match(/class="ver-pill">(v[\d.]+)</)||[])[1],foot=(html.match(/<strong>(v[\d.]+)<\/strong>/)||[])[1];
   const sw=(fs.readFileSync(path.join(__dirname,'..','sw.js'),'utf8').match(/pdf-dxf-converter-(v[\d.]+)/)||[])[1];

@@ -70,6 +70,13 @@ check('outline lying on the edge of a covering fill is kept',mgk.length===1&&mgk
 var mgi=[];PDF2DXF.cutRings({pts:[-20,30,120,30],closed:false,kind:'S',color:0,w:0},[[0,0,100,0,100,60,0,60]],[0,0,100,60],false,mgi,0.3);
 check('line under a covering fill is cut',mgi.length===2);
 `,ctx);
+{
+  const pill=(html.match(/class="ver-pill">(v[\d.]+)</)||[])[1],foot=(html.match(/<strong>(v[\d.]+)<\/strong>/)||[])[1];
+  const sw=(fs.readFileSync(path.join(__dirname,'..','sw.js'),'utf8').match(/pdf-dxf-converter-(v[\d.]+)/)||[])[1];
+  const rd=(fs.readFileSync(path.join(__dirname,'..','README.md'),'utf8').match(/\((v[\d.]+)\)/)||[])[1];
+  console.log((pill&&pill===foot&&pill===sw&&pill===rd?'PASS':'FAIL')+' version label is the same in header, footer, service worker and README ('+[pill,foot,sw,rd].join(' ')+')');
+  if(!(pill&&pill===foot&&pill===sw&&pill===rd))process.exitCode=1;
+}
 new vm.Script(scripts.at(-1).at(2));
 console.log('PASS UI script syntax');
 

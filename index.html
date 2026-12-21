@@ -220,7 +220,7 @@ footer a:hover{text-decoration:underline}
 <body>
 <header>
   <div class="hdr-left">
-    <h1><svg width="22" height="18" viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1" y="1" width="20" height="16"/><path d="M12 17v-5h9M16 12v5"/></svg><span data-i18n="title">PDF 轉 DXF 工程圖轉換</span><span class="ver-pill">v2.12</span></h1>
+    <h1><svg width="22" height="18" viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1" y="1" width="20" height="16"/><path d="M12 17v-5h9M16 12v5"/></svg><span data-i18n="title">PDF 轉 DXF 工程圖轉換</span><span class="ver-pill">v2.13</span></h1>
     <p data-i18n="subtitle">向量 PDF 直接取出線條與文字，掃描圖以中心線描圖。檔案只在這台裝置的瀏覽器內處理，不會上傳。</p>
   </div>
   <div class="hdr-right">
@@ -468,6 +468,7 @@ S_FF0000_W025=給水管,1
         <span id="rotMsg">調整本頁方向或微調掃描圖傾角（輸出與預覽同步生效）。</span>
         <button id="rotCCW" class="sm">↺ 逆轉 90°</button>
         <button id="rotCW" class="sm">↻ 順轉 90°</button>
+        <label class="chk" style="flex:0 0 auto"><input type="checkbox" id="rotAll"><span>90° 旋轉與重設套用到所有勾選的頁面</span></label>
         <label style="flex:1 1 160px">微調傾角（°）<input type="range" id="deskewRange" min="-15" max="15" step="0.1" value="0"></label>
         <label style="flex:0 1 82px">角度<input type="number" id="deskewNum" min="-15" max="15" step="0.01" value="0"></label>
         <button id="deskewAuto" class="sm">自動偵測傾角</button>
@@ -528,7 +529,7 @@ S_FF0000_W025=給水管,1
 </main>
 
 <footer>
-  <span>PDF → DXF Engineering Converter <strong>v2.12</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
+  <span>PDF → DXF Engineering Converter <strong>v2.13</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
   <span>
     <a href="https://github.com/bowenlolz/pdf-dxf-converter" target="_blank" rel="noopener">GitHub</a> ·
     <a href="https://github.com/bowenlolz/pdf-dxf-converter/issues" target="_blank" rel="noopener" data-i18n="footIssue">問題回報</a>
@@ -1713,12 +1714,12 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
   function zip(files) { // [{name, data:Uint8Array}]
     var enc = new TextEncoder(), parts = [], cen = [], off = 0;
     files.forEach(function (f) {
-      var nm = enc.encode(f.name), crc = crc32(f.data), sz = f.data.length;
+      var nm = enc.encode(f.name), body = f.blob || f.data, crc = f.crc !== undefined ? f.crc : crc32(f.data), sz = f.size !== undefined ? f.size : f.data.length; // 內容可以是 Blob：大量檔案時不佔網頁的記憶體
       var h = new DataView(new ArrayBuffer(30));
       h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
       h.setUint16(10, 0, true); h.setUint16(12, 0x21, true);
       h.setUint32(14, crc, true); h.setUint32(18, sz, true); h.setUint32(22, sz, true); h.setUint16(26, nm.length, true); h.setUint16(28, 0, true);
-      parts.push(new Uint8Array(h.buffer), nm, f.data);
+      parts.push(new Uint8Array(h.buffer), nm, body);
       var c = new DataView(new ArrayBuffer(46));
       c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
       c.setUint16(12, 0, true); c.setUint16(14, 0x21, true);
@@ -2013,7 +2014,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     return JSON.stringify(gj, null, 2);
   }
 
-  root.PDF2DXF = { fillClipRect: fillClipRect, geoRings: geoRings, fillCut: fillCut, inRings: inRings, cutRings: cutRings, pickImageTrace: pickImageTrace, bridgeGaps: bridgeGaps, fitCircle: fitCircle, toWgs84: toWgs84, geoCheck: geoCheck, fitGeo: fitGeo, sheetXform: sheetXform, rotateData: rotateData, binarize: binarize, straighten: straighten, adaptive: adaptive, joinPolys: joinPolys, clipData: clipData, layerOf: layerOf, mergeDashes: mergeDashes, extractVector: extractVector, traceBitmap: traceBitmap, buildDxf: buildDxf, buildSvg: buildSvg, buildGeoJson: buildGeoJson, zip: zip, PT_MM: PT_MM, otsu: otsu, aci: aci };
+  root.PDF2DXF = { crc32: crc32, fillClipRect: fillClipRect, geoRings: geoRings, fillCut: fillCut, inRings: inRings, cutRings: cutRings, pickImageTrace: pickImageTrace, bridgeGaps: bridgeGaps, fitCircle: fitCircle, toWgs84: toWgs84, geoCheck: geoCheck, fitGeo: fitGeo, sheetXform: sheetXform, rotateData: rotateData, binarize: binarize, straighten: straighten, adaptive: adaptive, joinPolys: joinPolys, clipData: clipData, layerOf: layerOf, mergeDashes: mergeDashes, extractVector: extractVector, traceBitmap: traceBitmap, buildDxf: buildDxf, buildSvg: buildSvg, buildGeoJson: buildGeoJson, zip: zip, PT_MM: PT_MM, otsu: otsu, aci: aci };
   if (typeof WorkerGlobalScope !== 'undefined' && root instanceof WorkerGlobalScope) { // 背景執行掃描描線
     root.onmessage = function (ev) {
       var m = ev.data, g = m.gray;
@@ -2282,13 +2283,18 @@ async function addFiles(list){
 async function analyseAll(){
   var ps=allPages();
   for(var i=0;i<ps.length;i++){
-    if(ps[i].vec||busy) continue;
+    if(analysed(ps[i])||busy) continue;
     try{await vecOf(ps[i]);}catch(e){}
-    updateChip(ps[i]);
+    updateChip(ps[i]);dropVec(ps[i]);
     if(ps[i]===cur){updateViewButtons();refreshLayerManager();}
     await tick();
   }
 }
+// 只有最近看過的幾頁保留擷取與描線結果，其餘只留摘要（頁面類型、有沒有圖片）；幾百頁的檔案才不會把記憶體用完
+var recentPages=[];
+function keepRecent(p){recentPages=[p].concat(recentPages.filter(function(q){return q!==p;}));while(recentPages.length>3){var q=recentPages.pop();q.scan=null;if(!q.isImg){q.vecs=null;q.vec=null;}}}
+function dropVec(p){if(p&&!p.isImg&&p!==cur&&recentPages.indexOf(p)<0){p.vecs=null;p.vec=null;}}
+function analysed(p){return !!(p&&(p.meta||(p.isImg&&p.vec)));}
 function freePage(p){try{if(p&&p.page&&p.page.cleanup)p.page.cleanup();}catch(e){}}
 async function vecOf(p){
   if(p.isImg) return p.vec;
@@ -2297,12 +2303,13 @@ async function vecOf(p){
     var v=await PDF2DXF.extractVector(p.page,pdfjsLib,{oc:p.file.oc,noClip:key[0]==='n',keepWhite:key[1]==='k',noWide:true}); // 寬線還原尚未在實際圖面驗證有效，先停用
     var seg=0; for(var i=0;i<v.polys.length&&seg<60;i++) seg+=v.polys[i].pts.length/2-1;
     p.auto=(seg<40&&v.images>0)?'scan':'vector'; p.vecs[key]=v;
+    p.meta={n:v.polys.length,img:v.imgQuads?v.imgQuads.length:0};
     freePage(p); // 分析時解開的圖片很佔記憶體（A1 掃描一頁上百 MB），用完就還
   }
   p.vec=p.vecs[key];
   return p.vec;
 }
-function kindOf(p){if(!p)return 'vector';if(p.isImg)return 'scan';var m=$('mode').value;if(m==='mixed')return p.vec&&p.vec.imgQuads&&p.vec.imgQuads.length?(p.vec.polys.length?'mixed':'scan'):'vector';return m==='auto'?(p.auto||'vector'):m;}
+function kindOf(p){if(!p)return 'vector';if(p.isImg)return 'scan';var m=$('mode').value;if(m==='mixed')return p.meta&&p.meta.img?(p.meta.n?'mixed':'scan'):'vector';return m==='auto'?(p.auto||'vector'):m;}
 function kindName(k){return k==='scan'?'掃描':k==='mixed'?'混合':'向量';}
 
 function edgeFill(ctx,w,h){ // 旋轉後空出來的角落填成紙張底色（取四邊像素的中位數），避免原圖邊緣變成一條線
@@ -2454,7 +2461,7 @@ async function dataOf(p,o){
 /* ---------- 頁面清單 ---------- */
 function updateChip(p){
   if(!p.chip) return; var k=kindOf(p);
-  p.chip.textContent=p.vec?kindName(k):'分析中'; p.chip.className='chip'+(p.vec?(k==='scan'?' s':' v'):'');
+  p.chip.textContent=analysed(p)?kindName(k):'分析中'; p.chip.className='chip'+(analysed(p)?(k==='scan'?' s':' v'):'');
 }
 function updateViewButtons(){
   var has=!!cur;
@@ -2565,7 +2572,7 @@ function updateLmapEntry(rawName,newName,aciNum){
 async function show(p){
   var fresh=cur!==p||p.w!==show.lastW||p.h!==show.lastH;
   if(cur!==p) endTools();
-  cur=p; lastLayerData=null;
+  cur=p; lastLayerData=null; keepRecent(p);
   allPages().forEach(function(q){if(q.row)q.row.classList.toggle('cur',q===p);});
   $('warpBtn').disabled=!p.isImg;
   $('empty').hidden=true;$('sheet').hidden=false;
@@ -2797,11 +2804,20 @@ function applyPageRot(){
   updatePageDims(cur);cur.scan=null;cur.scanPending=null;cur.geo=null;cur.crop=null;cur.origin=null;lastLayerData=null;
   renderList();show(cur);
 }
+// 90° 旋轉與重設可以一次套用到所有勾選的頁面；微調傾角每頁不同，仍只作用在目前這一頁
+function rotTargets(){var t=$('rotAll').checked?allPages().filter(function(p){return p.sel;}):[];if(cur&&t.indexOf(cur)<0)t.push(cur);return t;}
+function rotMany(fn){
+  if(!cur)return;
+  var t=rotTargets();
+  t.forEach(function(p){fn(p);if(p!==cur){updatePageDims(p);p.scan=null;p.scanPending=null;p.geo=null;p.crop=null;p.origin=null;}});
+  applyPageRot();
+  if(t.length>1)$('rotMsg').textContent='已套用到 '+t.length+' 頁（這些頁面的框選、原點、座標定位已清除）。';
+}
 $('rotBtn').onclick=function(){rotOpen?rotEnd():rotStart();};
 $('rotCancel').onclick=rotEnd;
-$('rotCCW').onclick=function(){if(!cur)return;cur.rot=((cur.rot||0)+270)%360;applyPageRot();};
-$('rotCW').onclick=function(){if(!cur)return;cur.rot=((cur.rot||0)+90)%360;applyPageRot();};
-$('rotReset').onclick=function(){if(!cur)return;cur.rot=0;cur.deskew=0;$('deskewRange').value=0;$('deskewNum').value=0;applyPageRot();};
+$('rotCCW').onclick=function(){rotMany(function(p){p.rot=((p.rot||0)+270)%360;});};
+$('rotCW').onclick=function(){rotMany(function(p){p.rot=((p.rot||0)+90)%360;});};
+$('rotReset').onclick=function(){$('deskewRange').value=0;$('deskewNum').value=0;rotMany(function(p){p.rot=0;p.deskew=0;});};
 $('deskewRange').oninput=function(){$('deskewNum').value=this.value;};
 $('deskewRange').onchange=function(){if(!cur)return;cur.deskew=+this.value||0;applyPageRot();};
 $('deskewAuto').onclick=async function(){
@@ -2922,6 +2938,9 @@ async function saveBlob(name,blob){
 }
 function base(n){return n.replace(/\.(pdf|png|jpe?g|bmp|webp)$/i,'');}
 
+// 每個輸出檔一產生就交給瀏覽器保管成 Blob（可存到磁碟），不留在網頁自己的記憶體；先算好 ZIP 要用的 CRC
+var ZIP_SPLIT=1.9e9;
+function outEntry(name,u8){return {name:name,blob:new Blob([u8]),crc:PDF2DXF.crc32(u8),size:u8.length};}
 function buildOutput(sheets,dopt,fmt){
   if(fmt==='svg') return PDF2DXF.buildSvg(sheets,dopt,DXF_TPL);
   if(fmt==='geojson') return PDF2DXF.buildGeoJson(sheets,dopt,DXF_TPL);
@@ -2948,19 +2967,30 @@ async function convert(){
       var sh={data:d,scale:p.scale||globalScale,geo:p.geo||null,origin:p.origin||null};
       if(fmt==='geojson'){var gerr=PDF2DXF.geoCheck([sh],dopt);if(gerr){geoWhy[gerr]=1;failed.push(p.file.name+' 第 '+p.n+' 頁（座標檢查未通過）');continue;}}
       if(outputMode==='merge') sheets.push(sh);
-      else outFiles.push({name:base(p.file.name)+(p.file.pages.length>1?'_P'+('00'+p.n).slice(-3):'')+ext,data:enc.encode(buildOutput([sh],dopt,fmt))});
-      if(p!==cur){p.scan=null;freePage(p);} // 轉完的頁面不留描線結果，多頁大圖才不會越轉越吃記憶體
+      else outFiles.push(outEntry(base(p.file.name)+(p.file.pages.length>1?'_P'+('00'+p.n).slice(-3):'')+ext,enc.encode(buildOutput([sh],dopt,fmt))));
+      d=null;sh=null;
+      if(p!==cur){p.scan=null;dropVec(p);freePage(p);} // 轉完的頁面不留擷取與描線結果，幾百頁才不會越轉越吃記憶體
       $('prog').value=(i+1)/ps.length;
     }
-    if(sheets.length) outFiles.push({name:base(ps[0].file.name)+(files.length>1||ps.length>1?'_合併':'')+ext,data:enc.encode(buildOutput(sheets,dopt,fmt))});
+    if(sheets.length) outFiles.push(outEntry(base(ps[0].file.name)+(files.length>1||ps.length>1?'_合併':'')+ext,enc.encode(buildOutput(sheets,dopt,fmt))));
+    sheets=[];
     if(!outFiles.length) throw new Error('沒有任何頁面轉換成功。'+Object.keys(geoWhy).join(''));
     var seen={};outFiles.forEach(function(f){var n=f.name,c=1;while(seen[n]){n=f.name.replace(ext,'_'+(++c)+ext);}seen[n]=1;f.name=n;});
     summary(nPoly,nText,layerSet,dopt,outFiles,fmt.toUpperCase());
     var name,blob;
-    if(outFiles.length===1&&!hosted){name=outFiles[0].name;blob=new Blob([outFiles[0].data],{type:mime});}
-    else{name=base(outFiles[0].name).replace(ext,'').replace(/_P\d+$/,'')+'_'+fmt.toUpperCase()+'.zip';blob=PDF2DXF.zip(outFiles);}
-    setStatus($('status'),'準備下載 '+name+' …');
-    await saveBlob(name,blob);
+    if(outFiles.length===1&&!hosted){name=outFiles[0].name;blob=new Blob([outFiles[0].blob],{type:mime});setStatus($('status'),'準備下載 '+name+' …');await saveBlob(name,blob);}
+    else{
+      // ZIP 單檔上限 4 GB：總量太大時每 1.9 GB 分成一包，依序下載
+      var groups=[[]],gsz=0,zbase=base(outFiles[0].name).replace(ext,'').replace(/_P\d+$/,'')+'_'+fmt.toUpperCase();
+      outFiles.forEach(function(f){if(gsz+f.size>ZIP_SPLIT&&groups[groups.length-1].length){groups.push([]);gsz=0;}groups[groups.length-1].push(f);gsz+=f.size;});
+      for(var gi=0;gi<groups.length;gi++){
+        name=zbase+(groups.length>1?'_'+(gi+1)+'of'+groups.length:'')+'.zip';
+        setStatus($('status'),'準備下載 '+name+' …');
+        await saveBlob(name,PDF2DXF.zip(groups[gi]));
+        if(gi+1<groups.length)await new Promise(function(r){setTimeout(r,1500);});
+      }
+      if(groups.length>1)name=zbase+'（共 '+groups.length+' 個 ZIP）';
+    }
     setStatus($('status'),'完成：'+name+'（'+outFiles.length+' 個 '+fmt.toUpperCase()+'）。'+(failed.length?'未轉換：'+failed.join('、')+'。'+Object.keys(geoWhy).join(''):''),failed.length?'bad':'ok');
   }catch(e){
     var c=e&&e.code,msg=c==='cancelled'?'已取消轉換，沒有存檔。':c==='declined'?'已取消下載。再按一次「轉換並下載」可重新存檔。':c==='rate_limited'?'下載確認視窗已開啟或太頻繁，稍等幾秒再按一次。':c?'這個檢視畫面無法存檔（'+c+'）。':('轉換失敗：'+(e&&e.message||e));
@@ -3241,7 +3271,7 @@ $('selAll').onclick=function(){allPages().forEach(function(p){p.sel=true;});rend
 $('selNone').onclick=function(){allPages().forEach(function(p){p.sel=false;});renderList();};
 $('clear').onclick=function(){
   files.forEach(function(f){try{if(f.doc)f.doc.destroy();}catch(e){}if(f.blobUrl)URL.revokeObjectURL(f.blobUrl);});
-  files=[];cur=null;lastLayerData=null;hiddenLayers={};endTools();syncOptionStates();
+  files=[];cur=null;recentPages=[];lastLayerData=null;hiddenLayers={};endTools();syncOptionStates();
   $('warpBtn').disabled=true;$('sheet').hidden=true;$('empty').hidden=false;$('coordHud').hidden=true;
   $('layerMgr').hidden=true;$('layerMgrBtn').classList.remove('on');$('layerMgrBtn').setAttribute('aria-pressed','false');
   $('pvTitle').textContent=(I18N[curLang]||I18N['zh-Hant']).pvTitle;
@@ -3385,7 +3415,7 @@ function updateTitleBlock(){
   $('tbName').textContent=cur.file.name;$('tbName').title=cur.file.name;
   $('tbPage').textContent=(all.indexOf(cur)+1)+' / '+all.length;
   $('tbSize').textContent=cur.isImg?(cur.pxW+'×'+cur.pxH):sizeName(cur.w,cur.h);
-  $('tbKind').textContent=cur.vec?kindName(kindOf(cur)):'—';
+  $('tbKind').textContent=analysed(cur)?kindName(kindOf(cur)):'—';
   $('tbScale').textContent=sc;$('tbUnit').textContent=un;
 }
 if(window.MutationObserver){new MutationObserver(updateTitleBlock).observe($('pages'),{childList:true,subtree:true,attributes:true,characterData:true});new MutationObserver(updateTitleBlock).observe($('pvTitle'),{childList:true,characterData:true,subtree:true});}

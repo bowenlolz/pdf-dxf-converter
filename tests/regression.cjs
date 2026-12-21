@@ -97,6 +97,10 @@ var vs={data:{w:842,h:595,polys:[{pts:[100,100,700,500],closed:false,kind:'S',co
 var dk=PDF2DXF.buildDxf([vs],{unit:'mm',layerMode:'single',ver:'R2010',font:'kaiu.ttf'},DXF_TPL);
 check('default font style has no family record',/\\n  3\\nkaiu\\.ttf\\n  4\\n\\n  0\\n/.test(dk));
 `,ctx);
+vm.runInContext(`
+var zu=new Uint8Array([1,2,3,4,5]),zc=PDF2DXF.crc32(zu);
+check('crc32 is exposed and stable',zc===PDF2DXF.crc32(new Uint8Array([1,2,3,4,5]))&&zc!==PDF2DXF.crc32(new Uint8Array([1,2,3,4,6])));
+`,ctx);
 {
   const pill=(html.match(/class="ver-pill">(v[\d.]+)</)||[])[1],foot=(html.match(/<strong>(v[\d.]+)<\/strong>/)||[])[1];
   const sw=(fs.readFileSync(path.join(__dirname,'..','sw.js'),'utf8').match(/pdf-dxf-converter-(v[\d.]+)/)||[])[1];

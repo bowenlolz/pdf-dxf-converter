@@ -218,7 +218,7 @@ footer a:hover{text-decoration:underline}
 <body>
 <header>
   <div class="hdr-left">
-    <h1><svg width="22" height="18" viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1" y="1" width="20" height="16"/><path d="M12 17v-5h9M16 12v5"/></svg><span data-i18n="title">PDF 轉 DXF 工程圖轉換</span><span class="ver-pill">v2.14</span></h1>
+    <h1><svg width="22" height="18" viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1" y="1" width="20" height="16"/><path d="M12 17v-5h9M16 12v5"/></svg><span data-i18n="title">PDF 轉 DXF 工程圖轉換</span><span class="ver-pill">v2.15</span></h1>
     <p data-i18n="subtitle">向量 PDF 直接取出線條與文字，掃描圖以中心線描圖。檔案只在這台裝置的瀏覽器內處理，不會上傳。</p>
   </div>
   <div class="hdr-right">
@@ -376,7 +376,8 @@ S_FF0000_W025=給水管,1
       </div>
       <label class="chk" id="wgsWrap" hidden><input type="checkbox" id="wgs" checked><span data-i18n="optWgs">輸出時換算成 WGS84 經緯度（QGIS、Google Earth 可直接開啟）</span></label>
       <label><span data-i18n="outLabel">多頁輸出方式</span>
-        <select id="out"><option value="separate">每頁一個檔案</option><option value="merge">全部頁面合併在同一個檔案</option></select>
+        <select id="out"><option value="separate">每頁一個檔案</option><option value="merge">全部頁面合併在同一個檔案</option><option value="layouts">合併成一個 DXF，每頁一個配置分頁</option></select>
+        <span class="hint" id="outHint" hidden>各頁在模型空間並排（加外框與頁名），另外每頁有一個配置分頁，可逐張檢視與出圖。適合幾十頁以內的一套圖；SVG、GeoJSON 沒有配置，會照一般合併輸出。</span>
       </label>
       <p class="hint warning" id="scaleWarning" role="status" hidden></p>
       <p class="hint warning" id="geoWarning" role="status" hidden></p>
@@ -527,7 +528,7 @@ S_FF0000_W025=給水管,1
 </main>
 
 <footer>
-  <span>PDF → DXF Engineering Converter <strong>v2.14</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
+  <span>PDF → DXF Engineering Converter <strong>v2.15</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
   <span>
     <a href="https://github.com/bowenlolz/pdf-dxf-converter" target="_blank" rel="noopener">GitHub</a> ·
     <a href="https://github.com/bowenlolz/pdf-dxf-converter/issues" target="_blank" rel="noopener" data-i18n="footIssue">問題回報</a>
@@ -1633,7 +1634,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     var ex0 = 1e300, ey0 = 1e300, ex1 = -1e300, ey1 = -1e300;
     function PX(x, y) { var v = tox + ta * x - tb * y; if (v < ex0) ex0 = v; if (v > ex1) ex1 = v; return num(v); }
     function PY(x, y) { var v = toy + tb * x + ta * y; if (v < ey0) ey0 = v; if (v > ey1) ey1 = v; return num(v); }
-    var tf = opt.textFactor || 0.72;
+    var tf = opt.textFactor || 0.72, lays = [];
     for (var s = 0; s < sheets.length; s++) {
       var d = sheets[s].data, xf = sheetXform(sheets[s], opt.unit, offX), k = xf.k, rotD = xf.rotD, i, j, e;
       ta = xf.a; tb = xf.b; tox = xf.ox; toy = xf.oy;
@@ -1694,6 +1695,18 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
             (fit ? ' 72\n5\n 11\n' + PX(x2, y2) + '\n 21\n' + PY(x2, y2) + '\n 31\n0\n' : '') + '100\nAcDbText\n');
         }
       }
+      if (opt.layouts) { // 每頁一個配置分頁：模型空間加外框與標籤，並記下這一頁在模型空間的位置
+        var vr = sheets[s].view || [0, 0, d.w, d.h], cs = [[vr[0], vr[1]], [vr[2], vr[1]], [vr[2], vr[3]], [vr[0], vr[3]]], bx0 = 1e300, by0 = 1e300, bx1 = -1e300, by1 = -1e300;
+        useLayer({ name: 'VIEWPORTS', color: 0x808080, w: -3 });
+        var fl = esc(useLayer({ name: 'SHEET_FRAME', color: 0x808080, w: -3 }).name), fe = '  0\nLWPOLYLINE\n  5\n' + H() + '\n330\n' + ms + '\n100\nAcDbEntity\n  8\n' + fl + '\n100\nAcDbPolyline\n 90\n4\n 70\n1\n';
+        cs.forEach(function (c) { var X = +PX(c[0], c[1]), Y = +PY(c[0], c[1]); fe += ' 10\n' + num(X) + '\n 20\n' + num(Y) + '\n'; if (X < bx0) bx0 = X; if (X > bx1) bx1 = X; if (Y < by0) by0 = Y; if (Y > by1) by1 = Y; });
+        ent.push(fe);
+        var nm = String(sheets[s].name || ('P' + (s + 1))), lh = Math.max((by1 - by0) * 0.012, 1e-4);
+        ent.push('  0\nTEXT\n  5\n' + H() + '\n330\n' + ms + '\n100\nAcDbEntity\n  8\n' + fl + '\n100\nAcDbText\n 10\n' + num(bx0) + '\n 20\n' + num(by1 + lh * 0.6) + '\n 30\n0\n 40\n' + num(lh) + '\n  1\n' + esc(nm.replace(/\\(?=[UM]\+)/g, '\\U+005C').replace(/%%/g, '%%%%%%').replace(/\^/g, '^ ')) + '\n 50\n0\n  7\nCJK\n100\nAcDbText\n');
+        if (by1 + lh * 1.6 > ey1) ey1 = by1 + lh * 1.6;
+        var pf = PT_MM * (sheets[s].paperK || 1) / k; // 模型單位 → 圖紙上的 mm（照原頁面大小）
+        lays.push({ name: nm, cx: (bx0 + bx1) / 2, cy: (by0 + by1) / 2, mw: bx1 - bx0, mh: by1 - by0, pw: (bx1 - bx0) * pf, ph: (by1 - by0) * pf });
+      }
       if (!xf.isGeo) offX += d.w * k * 1.1;
     }
     var lay = '', ltr = '';
@@ -1706,6 +1719,9 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       lt.v.forEach(function (x, n) { var val = n % 2 ? -Math.max(x, 1e-6) : x; tot += Math.abs(val); pat += ' 49\n' + num(val) + '\n 74\n0\n'; });
       ltr += base.replace('@@H@@', H()).replace('@@LTN@@', lt.name) + ' 73\n' + lt.v.length + '\n 40\n' + num(tot) + '\n' + pat;
     }
+    // 配置分頁要用到新的物件代碼，必須在寫入代碼上限（$HANDSEED）之前全部配好
+    var midT = T.mid, tailT = T.tail;
+    if (lays.length) { var lo = layoutParts(lays, midT, tailT, ent, H, esc, old); midT = lo.mid; tailT = lo.tail; }
     var font = opt.font || 'kaiu.ttf', big = '';
     // 字型同時寫檔名與字族名稱：電腦上沒有那個字型檔時，AutoCAD 會依字族名稱找替代字型（Mac 版靠這個才顯示得出中文）
     var fam = { 'msjh.ttc': 'Microsoft JhengHei', 'mingliu.ttc': 'PMingLiU', 'pingfang': 'PingFang TC' }[font] || '';
@@ -1723,7 +1739,57 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       var vw = ex1 - ex0, vh = ey1 - ey0, vH = Math.max(vh, vw / 1.6) * 1.08 || 1;
       pre = pre.replace(/(\*Active\n 70\n0\n 10\n0\.0\n 20\n0\.0\n 11\n1\.0\n 21\n1\.0\n 12\n)[^\n]+(\n 22\n)[^\n]+(\n[\s\S]*?\n 40\n)[^\n]+(\n 41\n)[^\n]+/, function (m0, a, b, c, d) { return a + num((ex0 + ex1) / 2) + b + num((ey0 + ey1) / 2) + c + num(vH) + d + '1.6'; });
     }
-    return pre + ltr + fx(T.between) + lay + fx(T.mid) + ent.join('') + T.tail;
+    return pre + ltr + fx(T.between) + lay + fx(midT) + ent.join('') + tailT;
+  }
+  // 配置分頁：第一頁沿用樣板裡原有的圖紙空間（*Paper_Space），其餘各建一個 *Paper_SpaceN。
+  // 每個配置有兩個視埠：1 號代表圖紙本身，2 號對準模型空間裡那一頁的範圍
+  function layoutParts(lays, mid, tail, ent, H, esc, old) {
+    var brTail = old ? '' : ' 70\n0\n280\n1\n281\n0\n'; // R2000 的圖塊記錄與視埠少幾個欄位
+    function vps(owner, L, first) {
+      function vp(id, w, h, vx, vy, vh, flags) {
+        return '  0\nVIEWPORT\n  5\n' + (id === 1 ? first : H()) + '\n330\n' + owner + '\n100\nAcDbEntity\n 67\n1\n  8\nVIEWPORTS\n100\nAcDbViewport\n 10\n' + num(L.pw / 2) + '\n 20\n' + num(L.ph / 2) + '\n 30\n0.0\n 40\n' + num(w) + '\n 41\n' + num(h) + '\n 68\n' + id + '\n 69\n' + id +
+          '\n 12\n' + num(vx) + '\n 22\n' + num(vy) + '\n 13\n0.0\n 23\n0.0\n 14\n10.0\n 24\n10.0\n 15\n10.0\n 25\n10.0\n 16\n0.0\n 26\n0.0\n 36\n1.0\n 17\n0.0\n 27\n0.0\n 37\n0.0\n 42\n50.0\n 43\n0.0\n 44\n0.0\n 45\n' + num(vh) +
+          '\n 50\n0.0\n 51\n0.0\n 72\n100\n 90\n' + flags + '\n  1\n\n281\n0\n 71\n0\n 74\n0\n110\n0.0\n120\n0.0\n130\n0.0\n111\n1.0\n121\n0.0\n131\n0.0\n112\n0.0\n122\n1.0\n132\n0.0\n 79\n0\n146\n0.0\n' + (old ? '' : '282\n0\n');
+      }
+      return vp(1, L.pw * 1.1, L.ph * 1.1, L.pw / 2, L.ph / 2, L.ph * 1.1, 557088) + vp(2, L.pw, L.ph, L.cx, L.cy, L.mh, 32864);
+    }
+    function layoutObj(h, name, order, owner, L, firstVp) {
+      return '  0\nLAYOUT\n  5\n' + h + '\n330\nD\n100\nAcDbPlotSettings\n  1\n\n  2\nnone_device\n  4\nPDF2DXF_(' + L.pw.toFixed(2) + '_x_' + L.ph.toFixed(2) + '_MM)\n  6\n\n 40\n0.0\n 41\n0.0\n 42\n0.0\n 43\n0.0\n 44\n' + num(L.pw) + '\n 45\n' + num(L.ph) +
+        '\n 46\n0.0\n 47\n0.0\n 48\n0.0\n 49\n0.0\n140\n0.0\n141\n0.0\n142\n1.0\n143\n1.0\n 70\n672\n 72\n1\n 73\n0\n 74\n5\n  7\n\n 75\n16\n 76\n0\n 77\n2\n 78\n300\n147\n1.0\n148\n0.0\n149\n0.0\n100\nAcDbLayout\n  1\n' + name + '\n 70\n1\n 71\n' + order +
+        '\n 10\n0.0\n 20\n0.0\n 11\n' + num(L.pw) + '\n 21\n' + num(L.ph) + '\n 12\n0.0\n 22\n0.0\n 32\n0.0\n 14\n1e+20\n 24\n1e+20\n 34\n1e+20\n 15\n-1e+20\n 25\n-1e+20\n 35\n-1e+20\n146\n0.0\n 13\n0.0\n 23\n0.0\n 33\n0.0\n 16\n1.0\n 26\n0.0\n 36\n0.0\n 17\n0.0\n 27\n1.0\n 37\n0.0\n 76\n1\n330\n' + owner + '\n331\n' + firstVp + '\n';
+    }
+    // 配置名稱不能重複，也不能含 AutoCAD 不接受的字元
+    var seen = { MODEL: 1 }, names = lays.map(function (L) {
+      var n = String(L.name).replace(/[\u0000-\u001f<>\/\\":;?*|=`,]/g, '_').trim().slice(0, 200) || 'P', b = n, c = 1;
+      while (seen[n.toUpperCase()]) n = b + '_' + (++c);
+      seen[n.toUpperCase()] = 1; return esc(n);
+    });
+    var brs = '', blocks = '', dict = '', objs = '';
+    for (var i = 0; i < lays.length; i++) {
+      var L = lays[i], v1 = H();
+      if (i === 0) {
+        ent.push(vps('1B', L, v1));
+        var old1 = /  0\nLAYOUT\n  5\n1E\n[\s\S]*?\n330\n1B\n/;
+        if (!old1.test(tail)) return { mid: mid, tail: tail };
+        tail = tail.replace(old1, function () { return layoutObj('1E', names[0], 1, '1B', L, v1); }).replace('  3\nLayout1\n350\n1E', function () { return '  3\n' + names[0] + '\n350\n1E'; });
+      } else {
+        var br = H(), bb = H(), be = H(), lh = H(), bn = '*Paper_Space' + (i - 1);
+        brs += '  0\nBLOCK_RECORD\n  5\n' + br + '\n330\n9\n100\nAcDbSymbolTableRecord\n100\nAcDbBlockTableRecord\n  2\n' + bn + '\n340\n' + lh + '\n' + brTail;
+        blocks += '  0\nBLOCK\n  5\n' + bb + '\n330\n' + br + '\n100\nAcDbEntity\n  8\n0\n100\nAcDbBlockBegin\n  2\n' + bn + '\n 70\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  3\n' + bn + '\n  1\n\n' + vps(br, L, v1) + '  0\nENDBLK\n  5\n' + be + '\n330\n' + br + '\n100\nAcDbEntity\n  8\n0\n100\nAcDbBlockEnd\n';
+        dict += '\n  3\n' + names[i] + '\n350\n' + lh;
+        objs += layoutObj(lh, names[i], i + 1, br, L, v1);
+      }
+    }
+    if (lays.length > 1) {
+      var m1 = '  2\nBLOCK_RECORD\n  5\n9\n330\n0\n100\nAcDbSymbolTable\n 70\n2\n', m2 = '  2\n*Paper_Space\n340\n1E\n' + brTail, m3 = '100\nAcDbBlockEnd\n  0\nENDSEC\n  0\nSECTION\n  2\nENTITIES\n';
+      if (mid.indexOf(m1) < 0 || mid.indexOf(m2) < 0 || mid.indexOf(m3) < 0) return { mid: mid, tail: tail };
+      mid = mid.replace(m1, m1.replace(' 70\n2\n', ' 70\n' + (lays.length + 1) + '\n')).replace(m2, function () { return m2 + brs; }).replace(m3, function () { return '100\nAcDbBlockEnd\n' + blocks + '  0\nENDSEC\n  0\nSECTION\n  2\nENTITIES\n'; });
+      var d1 = '  3\n' + names[0] + '\n350\n1E', li = tail.lastIndexOf('  0\nLAYOUT\n  5\n1E\n'), le = tail.indexOf('\n  0\n', li + 5);
+      tail = tail.replace(d1, function () { return d1 + dict; });
+      li = tail.lastIndexOf('  0\nLAYOUT\n  5\n1E\n'); le = tail.indexOf('\n  0\n', li + 5);
+      tail = tail.slice(0, le + 1) + objs + tail.slice(le + 1);
+    }
+    return { mid: mid, tail: tail };
   }
 
   /* ---------- ZIP（僅儲存，不壓縮） ---------- */
@@ -2234,8 +2300,10 @@ function updateDlNote(){
   var fmt=$('fmt').value.toUpperCase(),out=$('out').value;
   $('geoWarning').hidden=fmt!=='GEOJSON';$('epsgWrap').hidden=fmt!=='GEOJSON';var ev=$('epsg').value,tm=/^382[5-8]$/.test(ev);$('wgsWrap').hidden=fmt!=='GEOJSON'||!tm;
   $('geoWarning').textContent=curLang==='en'?'GeoJSON uses drawing coordinates, not WGS84 longitude/latitude. Set the correct CRS in GIS before use.':(ev?(tm&&$('wgs').checked?'會把 EPSG:'+ev+' 座標換算成 WGS84 經緯度輸出'+(ev==='3828'?'（TWD67 為參數式換算，誤差可達數公尺）':'')+'。':'GeoJSON 會標示 EPSG:'+ev+'。')+'輸出前會檢查：圖面要先做「座標定位」、繪圖單位為公尺、座標要落在合理範圍，不符合的頁面不會輸出。':'GeoJSON 採圖面座標，非 WGS84 經緯度。請在上方選擇座標系統，或在 GIS 內自行指定。');
+  $('outHint').hidden=out!=='layouts';
   if(hosted){$('dlNote').textContent='下載：此檢視環境只支援存出 ZIP，轉出的 '+fmt+' 檔會包在 ZIP 內，解壓後即可開啟。';return;}
-  if(out==='merge') $('dlNote').textContent='下載：所有勾選頁面將合併存成單一 '+fmt+' 檔。';
+  if(out==='layouts'&&fmt==='DXF') $('dlNote').textContent='下載：所有勾選頁面存成單一 DXF 檔，每頁一個配置分頁；超過 250 頁會每 250 頁分成一個檔並打包成 ZIP。';
+  else if(out!=='separate') $('dlNote').textContent='下載：所有勾選頁面將合併存成單一 '+fmt+' 檔。';
   else $('dlNote').textContent='下載：單頁輸出直接存成 '+fmt+' 檔，多頁會自動打包成一個 ZIP。';
 }
 function syncOptionStates(){
@@ -2993,13 +3061,19 @@ async function convert(){
       if(!dopt.hiddenLayers['TEXT']) nText+=d.texts.length;
       var sh={data:d,scale:p.scale||globalScale*(p.uu||1),geo:p.geo||null,origin:p.origin||null};
       if(fmt==='geojson'){var gerr=PDF2DXF.geoCheck([sh],dopt);if(gerr){geoWhy[gerr]=1;failed.push(p.file.name+' 第 '+p.n+' 頁（座標檢查未通過）');continue;}}
-      if(outputMode==='merge') sheets.push(sh);
+      if(outputMode!=='separate'){sh.name=base(p.file.name)+(p.file.pages.length>1?' P'+p.n:'');sh.paperK=p.uu||1;sh.view=p.crop||null;sheets.push(sh);}
       else outFiles.push(outEntry(base(p.file.name)+(p.file.pages.length>1?'_P'+('00'+p.n).slice(-3):'')+ext,enc.encode(buildOutput([sh],dopt,fmt))));
       d=null;sh=null;
       if(p!==cur){p.scan=null;dropVec(p);freePage(p);} // 轉完的頁面不留擷取與描線結果，幾百頁才不會越轉越吃記憶體
       $('prog').value=(i+1)/ps.length;
     }
-    if(sheets.length) outFiles.push(outEntry(base(ps[0].file.name)+(files.length>1||ps.length>1?'_合併':'')+ext,enc.encode(buildOutput(sheets,dopt,fmt))));
+    if(sheets.length){
+      var useLay=outputMode==='layouts'&&fmt==='dxf',mbase=base(ps[0].file.name)+(files.length>1||ps.length>1?(useLay?'_配置':'_合併'):'');
+      if(useLay){ // AutoCAD 一個檔最多 255 個配置：超過就每 250 頁分成一個檔
+        var nPart=Math.ceil(sheets.length/250),lopt=Object.assign({},dopt,{layouts:true});
+        for(var pi=0;pi<nPart;pi++) outFiles.push(outEntry(mbase+(nPart>1?'_'+(pi+1)+'of'+nPart:'')+ext,enc.encode(buildOutput(sheets.slice(pi*250,pi*250+250),lopt,fmt))));
+      }else outFiles.push(outEntry(mbase+ext,enc.encode(buildOutput(sheets,dopt,fmt))));
+    }
     sheets=[];
     if(!outFiles.length) throw new Error('沒有任何頁面轉換成功。'+Object.keys(geoWhy).join(''));
     var seen={};outFiles.forEach(function(f){var n=f.name,c=1;while(seen[n]){n=f.name.replace(ext,'_'+(++c)+ext);}seen[n]=1;f.name=n;});

@@ -120,6 +120,20 @@ check('invalid numbers and degenerate shapes never reach the DXF',!/NaN|Infinity
 check('invalid numbers never reach SVG or GeoJSON',!/NaN|Infinity|undefined/.test(PDF2DXF.buildSvg([bad],bo,DXF_TPL))&&!/NaN|Infinity|\\[null|null\\]|,null,/.test(PDF2DXF.buildGeoJson([bad],bo,DXF_TPL)));
 check('output filtering leaves the input data untouched',bad.data.polys.length===7&&bad.data.texts.length===4&&bad.data.polys[4].circle);
 `,ctx);
+vm.runInContext(`
+['R2010','R2000'].forEach(function(v){
+  var mk=function(i,w,h){return {data:{w:w,h:h,polys:[{pts:[0,0,w,h],closed:false,kind:'S',color:0,w:0}],texts:[]},scale:1,name:i===2?'A/B:<x>':'圖'+(i%2),paperK:1,view:null};};
+  var ls=[mk(0,842,595),mk(1,595,842),mk(2,1191,842)],lo={unit:'mm',layerMode:'single',ver:v,hatch:true,layouts:true};
+  var ld=PDF2DXF.buildDxf(ls,lo,DXF_TPL),nl=(ld.match(/\\n  0\\nLAYOUT\\n/g)||[]).length,nv=(ld.match(/\\n  0\\nVIEWPORT\\n/g)||[]).length;
+  var hs=(ld.match(/\\n  5\\n[0-9A-F]+\\n/g)||[]).map(function(x){return parseInt(x.trim().split('\\n')[1],16);}),uniq={},dup=0;hs.forEach(function(h){if(uniq[h])dup++;uniq[h]=1;});
+  var seed=parseInt((ld.match(/\\$HANDSEED\\n  5\\n([0-9A-F]+)/)||[])[1],16);
+  check(v+' layout output has one layout per page plus Model, two viewports each',nl===4&&nv===6);
+  check(v+' layout output has unique handles below the handle seed',dup===0&&seed===Math.max.apply(null,hs)); // hs 含 $HANDSEED 本身：不重複且為最大值，表示沒有物件用到種子以上的代碼
+  check(v+' layout output frames and labels each page in model space',(ld.match(/\\n  8\\nSHEET_FRAME\\n/g)||[]).length>=6);
+  var plain=PDF2DXF.buildDxf(ls,{unit:'mm',layerMode:'single',ver:v,hatch:true},DXF_TPL);
+  check(v+' plain merge output is unchanged by the layout feature',(plain.match(/\\n  0\\nLAYOUT\\n/g)||[]).length===2&&!/SHEET_FRAME/.test(plain));
+});
+`,ctx);
 {
   const ext=(html.match(/(src|href)="https?:\/\/[^"]+"/g)||[]).filter(u=>!/github\.com\/bowenlolz/.test(u));
   console.log((ext.length===0&&!/cdnjs|googleapis|gstatic/.test(html)?'PASS':'FAIL')+' page loads nothing from other hosts '+JSON.stringify(ext));

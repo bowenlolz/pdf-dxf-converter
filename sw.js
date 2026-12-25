@@ -1,5 +1,5 @@
 /* PDF→DXF 離線快取 Service Worker */
-var CACHE = 'pdf-dxf-converter-v2.13';
+var CACHE = 'pdf-dxf-converter-v2.14';
 var ASSETS = [
   './',
   './index.html',
@@ -7,8 +7,8 @@ var ASSETS = [
   './icon.svg',
   './icon-192.png',
   './icon-512.png',
-  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
-  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'
+  './vendor/pdfjs/pdf.min.js',
+  './vendor/pdfjs/pdf.worker.min.js'
 ];
 
 self.addEventListener('install', function (e) {

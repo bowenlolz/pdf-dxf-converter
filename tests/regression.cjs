@@ -101,6 +101,32 @@ vm.runInContext(`
 var zu=new Uint8Array([1,2,3,4,5]),zc=PDF2DXF.crc32(zu);
 check('crc32 is exposed and stable',zc===PDF2DXF.crc32(new Uint8Array([1,2,3,4,5]))&&zc!==PDF2DXF.crc32(new Uint8Array([1,2,3,4,6])));
 `,ctx);
+vm.runInContext(`
+var evil='A\\n  0\\nLINE\\n  8\\nHACK\\r\\n 10\\n0\\tB\\u0000C\\u2028D';
+var isheet={data:{w:842,h:595,polys:[{pts:[0,0,100,100],closed:false,kind:'S',color:0,w:0,layer:'LAY\\n  0\\nCIRCLE\\rX'}],texts:[{x:10,y:10,h:10,str:evil,rot:0,w:50}]},scale:1};
+['R2010','R2000'].forEach(function(v){
+  var dj=PDF2DXF.buildDxf([isheet],{unit:'mm',layerMode:'orig',ver:v,font:'msjh.ttc'},DXF_TPL),en=dj.slice(dj.indexOf('ENTITIES'),dj.indexOf('ENDSEC',dj.indexOf('ENTITIES')));
+  var recs=(en.match(/\\n  0\\n[A-Z]+\\n/g)||[]).length;
+  check(v+' text and layer names cannot inject DXF records',recs===2&&!/\\n  8\\nHACK\\n/.test(dj)&&!/[\\u0000\\r\\u2028]/.test(dj));
+});
+check('SVG output carries no control characters',!/[\\u0000-\\u0008]/.test(PDF2DXF.buildSvg([isheet],{unit:'mm',layerMode:'orig'},DXF_TPL)));
+`,ctx);
+vm.runInContext(`
+var bad={data:{w:842,h:595,polys:[{pts:[0,0,NaN,10,20,20],closed:false,kind:'S',color:0,w:0},{pts:[0,0,Infinity,5],closed:false,kind:'S',color:0,w:0},{pts:[5,5],closed:false,kind:'S',color:0,w:0},{pts:[],closed:false,kind:'S',color:0,w:0},{pts:[0,0,1,1,2,0],closed:true,kind:'S',color:0,w:0,circle:[NaN,0,5]},{pts:[0,0,1,1,2,0],closed:true,kind:'S',color:0,w:0,circle:[5,5,0]},{pts:[0,0,50,50],closed:false,kind:'S',color:0,w:0}],texts:[{x:NaN,y:5,h:10,str:'a',rot:0,w:5},{x:1,y:5,h:NaN,str:'b',rot:0,w:5},{x:1,y:5,h:10,str:'ok',rot:NaN,w:NaN},{x:1,y:5,h:10,str:' ',rot:0,w:0}]},scale:1};
+var bo={unit:'mm',layerMode:'single',ver:'R2010',hatch:true};
+var bd=PDF2DXF.buildDxf([bad],bo,DXF_TPL),be=bd.slice(bd.indexOf('ENTITIES'),bd.indexOf('ENDSEC',bd.indexOf('ENTITIES')));
+var bt=(be.match(/\\n  0\\n[A-Z]+\\n/g)||[]).map(function(x){return x.trim().split('\\n')[1];}).sort().join(',');
+check('invalid numbers and degenerate shapes never reach the DXF',!/NaN|Infinity|undefined/.test(bd)&&bt==='LINE,LWPOLYLINE,LWPOLYLINE,TEXT');
+check('invalid numbers never reach SVG or GeoJSON',!/NaN|Infinity|undefined/.test(PDF2DXF.buildSvg([bad],bo,DXF_TPL))&&!/NaN|Infinity|\\[null|null\\]|,null,/.test(PDF2DXF.buildGeoJson([bad],bo,DXF_TPL)));
+check('output filtering leaves the input data untouched',bad.data.polys.length===7&&bad.data.texts.length===4&&bad.data.polys[4].circle);
+`,ctx);
+{
+  const ext=(html.match(/(src|href)="https?:\/\/[^"]+"/g)||[]).filter(u=>!/github\.com\/bowenlolz/.test(u));
+  console.log((ext.length===0&&!/cdnjs|googleapis|gstatic/.test(html)?'PASS':'FAIL')+' page loads nothing from other hosts '+JSON.stringify(ext));
+  if(ext.length||/cdnjs|googleapis|gstatic/.test(html))process.exitCode=1;
+  const need=['vendor/pdfjs/pdf.min.js','vendor/pdfjs/pdf.worker.min.js','vendor/pdfjs/LICENSE'].filter(f=>!fs.existsSync(path.join(__dirname,'..',f)));
+  console.log((need.length===0?'PASS':'FAIL')+' bundled pdf.js files are present '+JSON.stringify(need)); if(need.length)process.exitCode=1;
+}
 {
   const pill=(html.match(/class="ver-pill">(v[\d.]+)</)||[])[1],foot=(html.match(/<strong>(v[\d.]+)<\/strong>/)||[])[1];
   const sw=(fs.readFileSync(path.join(__dirname,'..','sw.js'),'utf8').match(/pdf-dxf-converter-(v[\d.]+)/)||[])[1];

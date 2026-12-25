@@ -1,4 +1,4 @@
-# PDF 轉 DXF 工程圖轉換 (v2.13)
+# PDF 轉 DXF 工程圖轉換 (v2.14)
 
 在瀏覽器內把 PDF 工程圖或圖片轉成 **DXF、SVG、GeoJSON** 的工具。檔案只在本機瀏覽器處理，不會上傳，並支援安裝成 PWA 離線使用。
 
@@ -32,6 +32,19 @@
 
 - `index.html`：完整單頁應用（內嵌轉換核心、DXF 範本與 CJK CMap）。
 - `manifest.json`、`icon.svg`、`sw.js`：PWA 離線安裝與快取設定。
+
+## v2.14 改進（全面檢查後的修正）
+
+- **不再連到任何外部網站**：pdf.js 改放在本站（`vendor/pdfjs/`），移除 Google 字型；第一次開啟不需要其他網站，公司網路擋外站也能用。
+- **輸出字串消毒**：文字或圖層名稱含換行、控制字元時，不會再把 DXF 寫壞（R2010 原本會多出不該有的物件）。
+- **無效數值不寫出**：座標不是有效數字、點數不足、半徑為 0 的物件在輸出前濾掉，避免 AutoCAD 整個檔案打不開。
+- **PDF UserUnit**：超大圖紙常用的 UserUnit 會乘進比例（原本尺寸會差 UserUnit 倍）。
+- **頁面類型標籤**：轉換期間暫停的頁面分析會在轉換結束或取消後補做，不再停在「分析中」。
+
+## 第三方元件
+
+- [pdf.js](https://github.com/mozilla/pdf.js) 3.11.174（Apache-2.0），位於 `vendor/pdfjs/`，授權全文見 `vendor/pdfjs/LICENSE`。
+- Adobe CMap 資源（內嵌於 `index.html`，版權屬 Adobe Systems，BSD 授權）。
 
 ## v2.13 改進（一次轉數百頁時記憶體不足）
 

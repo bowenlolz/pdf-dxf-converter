@@ -218,7 +218,7 @@ footer a:hover{text-decoration:underline}
 <body>
 <header>
   <div class="hdr-left">
-    <h1><svg width="22" height="18" viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1" y="1" width="20" height="16"/><path d="M12 17v-5h9M16 12v5"/></svg><span data-i18n="title">PDF 轉 DXF 工程圖轉換</span><span class="ver-pill">v2.16</span></h1>
+    <h1><svg width="22" height="18" viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1" y="1" width="20" height="16"/><path d="M12 17v-5h9M16 12v5"/></svg><span data-i18n="title">PDF 轉 DXF 工程圖轉換</span><span class="ver-pill">v2.17</span></h1>
     <p data-i18n="subtitle">向量 PDF 直接取出線條與文字，掃描圖以中心線描圖。檔案只在這台裝置的瀏覽器內處理，不會上傳。</p>
   </div>
   <div class="hdr-right">
@@ -528,7 +528,7 @@ S_FF0000_W025=給水管,1
 </main>
 
 <footer>
-  <span>PDF → DXF Engineering Converter <strong>v2.16</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
+  <span>PDF → DXF Engineering Converter <strong>v2.17</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
   <span>
     <a href="https://github.com/bowenlolz/pdf-dxf-converter" target="_blank" rel="noopener">GitHub</a> ·
     <a href="https://github.com/bowenlolz/pdf-dxf-converter/issues" target="_blank" rel="noopener" data-i18n="footIssue">問題回報</a>
@@ -673,11 +673,15 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       var det = Math.sqrt(Math.abs(ctm[0] * ctm[3] - ctm[1] * ctm[2]));
       var wmm = kind === 'S' ? Math.round(gs.lw * det * PT_MM * 100) / 100 : 0, fid = kind === 'F' ? ++fillId : 0, cl = gs.clip;
       // 輸出一律用奇偶規則挖洞。非零規則的填色裡，疊在別圈上面卻不是洞的圈要另成一組，否則重疊處會被挖空
-      var own = fid && nz && subs.length > 1 && subs.length <= 2000 ? nzGroups(subs.map(function (s0) { return s0.pts; })) : null, ord = [], oi;
-      for (oi = 0; oi < subs.length; oi++) if (!own || !own[oi]) ord.push(oi);
-      if (own) for (oi = 0; oi < subs.length; oi++) if (own[oi]) ord.push(oi);
-      for (var io = 0; io < ord.length; io++) {
-        var i = ord[io], s = subs[i];
+      // 同方向互相重疊的圈合併成單一外框；合併不了的另成一組各自填滿
+      var items = [], oi;
+      if (fid && nz && subs.length > 1 && subs.length <= 2000) {
+        var nr = nzResolve(subs.map(function (s0) { return s0.pts; }));
+        for (oi = 0; oi < nr.rings.length; oi++) items.push([nr.src[oi] >= 0 ? subs[nr.src[oi]] : { pts: nr.rings[oi], closed: true, segs: [], hasC: false }, fid]);
+        for (oi = 0; oi < nr.extra.length; oi++) items.push([subs[nr.extra[oi]], ++fillId]);
+      } else for (oi = 0; oi < subs.length; oi++) items.push([subs[oi], fid]);
+      for (var io = 0; io < items.length; io++) {
+        var s = items[io][0];
         if (s.pts.length < 4) continue;
         if (kind === 'S' && s.asWide && s.wideColor === color) continue; // 已還原成寬線的填滿矩形，不再重複輸出外框
         var fin = 0; for (var z = 0; z < s.pts.length; z++) fin += s.pts[z]; if (!isFinite(fin)) continue;
@@ -693,7 +697,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
         var q = { pts: s.pts, closed: (s.closed || kind === 'F') && s.pts.length > 4, kind: kind, color: color, w: wmm, dash: kind === 'S' && gs.dash, layer: layerName() };
         if (q.dash && gs.da) { q.dp = gs.da.map(function (v) { return v * det; }); if (q.dp.length % 2) q.dp = q.dp.concat(q.dp); }
         if (s.hasC && !opt.noArc) { var r = arcify(s); if (r) { if (r.circle) q.circle = r.circle; else { q.v = r.v; q.b = r.b; } } }
-        if (fid) { q.fid = own && own[i] ? ++fillId : fid; if (fs) q.fs = true; }
+        if (fid) { q.fid = items[io][1]; if (fs) q.fs = true; }
         pushClipped(q, cl);
       }
     }
@@ -788,6 +792,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     }
 
     var texts = [];
+    function normStr(t) { return t.replace(/[\r\n\t]+/g, ' ').replace(/[\u2E80-\u2EF3\u2F00-\u2FD5]/g, function (ch) { return RADICALS[ch] || ch.normalize('NFKC'); }).replace(/[\u2010\u2011]/g, '-'); }
     if (!opt.noText) {
       var tc = await page.getTextContent({ includeMarkedContent: true });
       // 文字沒有圖層資訊：以內容串流中圖層標記的出現順序，對回繪圖指令的圖層；數量對不上時不過濾
@@ -803,7 +808,18 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
         var h = Math.hypot(m[2], m[3]);
         if (!(h > 0) || !isFinite(h + m[4] + m[5] + m[0] + m[1])) continue;
         if (whiteText.length) { var wh = false; for (var wi = 0; wi < whiteText.length && !wh; wi++) wh = Math.abs(whiteText[wi][0] - m[4]) < 0.6 && Math.abs(whiteText[wi][1] - (H - m[5])) < 0.6; if (wh) continue; }
-        var tx = { x: m[4], y: H - m[5], h: h, rot: Math.atan2(-m[1], m[0]) * 180 / Math.PI, str: it.str.replace(/[\r\n\t]+/g, ' ').replace(/[\u2E80-\u2EF3\u2F00-\u2FD5]/g, function (ch) { return RADICALS[ch] || ch.normalize('NFKC'); }).replace(/[\u2010\u2011]/g, '-'), w: it.width > 0 ? it.width : 0, eol: !!it.hasEOL };
+        if (it.dir === 'ttb') { // 直排文字：每個字各自成一個 TEXT，由上往下排。PDF 直排時定位點在字的上緣中央，CAD 文字的定位點在左下基線
+          var chs = Array.from(it.str.replace(/[\r\n\t]+/g, ' ')), hx = Math.hypot(m[0], m[1]) || h, adv = it.height > 0 ? it.height / chs.length : h;
+          var vr = Math.atan2(-m[1], m[0]) * 180 / Math.PI;
+          for (var ci = 0; ci < chs.length; ci++) {
+            if (!chs[ci].trim()) continue;
+            var lx = -0.5 * hx, ly = -(ci * adv + 0.88 * h), vx = m[4] + (lx * m[0]) / hx + (ly * m[2]) / h, vy = H - m[5] - (lx * m[1]) / hx - (ly * m[3]) / h;
+            if (!opt.noClip && (vx < -1 || vy < -1 || vx > W + 1 || vy > H + 1)) continue;
+            texts.push({ x: vx, y: vy, h: h, rot: vr, str: normStr(chs[ci]), w: hx, eol: true, vert: true });
+          }
+          continue;
+        }
+        var tx = { x: m[4], y: H - m[5], h: h, rot: Math.atan2(-m[1], m[0]) * 180 / Math.PI, str: normStr(it.str), w: it.width > 0 ? it.width : 0, eol: !!it.hasEOL };
         if (!opt.noClip && (tx.x < -1 || tx.y < -1 || tx.x > W + 1 || tx.y > H + 1)) continue;
         var pv = texts[texts.length - 1];
         if (pv && !opt.noTextMerge && !pv.eol && pv.w > 0 && Math.abs(pv.rot - tx.rot) < 0.5 && Math.abs(pv.h - tx.h) < 0.03 * pv.h) { // 同一行的片段併回一行
@@ -1089,6 +1105,72 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       res.push(w !== 0 && w + sg[i] !== 0 ? 1 : 0);
     }
     return res;
+  }
+  function ringBB(rs) { var b = [1e30, 1e30, -1e30, -1e30]; for (var r = 0; r < rs.length; r++) for (var a = rs[r], i = 0; i < a.length; i += 2) { if (a[i] < b[0]) b[0] = a[i]; if (a[i] > b[2]) b[2] = a[i]; if (a[i + 1] < b[1]) b[1] = a[i + 1]; if (a[i + 1] > b[3]) b[3] = a[i + 1]; } return b; }
+  function ringSign(r) { var m = r.length / 2, ar = 0; for (var k = 0, q = m - 1; k < m; q = k++) ar += r[2 * q] * r[2 * k + 1] - r[2 * k] * r[2 * q + 1]; return m >= 3 && Math.abs(ar) > 1e-9 ? (ar > 0 ? 1 : -1) : 0; }
+  // 把邊界片段頭尾相接成封閉的圈；有接不起來的片段就回傳 null
+  function stitchLoops(pcs) {
+    var used = new Uint8Array(pcs.length), loops = [], TOL = 1e-4;
+    for (var i = 0; i < pcs.length; i++) {
+      if (used[i]) continue; used[i] = 1; var c = pcs[i].slice(), guard = 0, closed = false;
+      while (guard++ <= pcs.length) {
+        var L = c.length, ex = c[L - 2], ey = c[L - 1];
+        if (L >= 6 && Math.abs(ex - c[0]) < TOL && Math.abs(ey - c[1]) < TOL) { c.length = L - 2; closed = true; break; }
+        var hit = -1, rev = false;
+        for (var j = 0; j < pcs.length && hit < 0; j++) {
+          if (used[j]) continue; var d = pcs[j], M = d.length;
+          if (Math.abs(d[0] - ex) < TOL && Math.abs(d[1] - ey) < TOL) hit = j;
+          else if (Math.abs(d[M - 2] - ex) < TOL && Math.abs(d[M - 1] - ey) < TOL) { hit = j; rev = true; }
+        }
+        if (hit < 0) break;
+        used[hit] = 1; var d2 = pcs[hit], k2;
+        if (rev) for (k2 = d2.length - 4; k2 >= 0; k2 -= 2) c.push(d2[k2], d2[k2 + 1]); else for (k2 = 2; k2 < d2.length; k2 += 2) c.push(d2[k2], d2[k2 + 1]);
+      }
+      if (!closed || c.length < 6) return null;
+      loops.push(c);
+    }
+    return loops;
+  }
+  // 一組圈（奇偶規則圍出的範圍）與另一個圈 R 的聯集：兩邊各留下「在對方外面」的邊界，再接回封閉的圈。
+  // 沒被動到的圈原樣回傳（同一個陣列）；接不回去或結果範圍不對時回傳 null
+  function unionRing(P, R) {
+    if (R.length < 6) return null;
+    var big = P.filter(function (L) { return L.length >= 6; }), out = P.filter(function (L) { return L.length < 6; });
+    if (!big.length) return out.concat([R]);
+    var rb = ringBB([R]), pb = ringBB(big), pcs = [], t, i, k;
+    for (i = 0; i < big.length; i++) { var lp = { pts: big[i], closed: true }; t = []; cutRings(lp, [R], rb, false, t); if (t.length === 1 && t[0] === lp) out.push(big[i]); else for (k = 0; k < t.length; k++) pcs.push(t[k].pts); }
+    var rp = { pts: R, closed: true }; t = []; cutRings(rp, big, pb, false, t);
+    if (t.length === 1 && t[0] === rp) out.push(R); else for (k = 0; k < t.length; k++) pcs.push(t[k].pts);
+    if (!pcs.length) return out;
+    var loops = stitchLoops(pcs); if (!loops) return null;
+    for (k = 0; k < loops.length; k++) if (!ringSign(loops[k])) return null;
+    var res = out.concat(loops), ub = ringBB(res), wb = [Math.min(rb[0], pb[0]), Math.min(rb[1], pb[1]), Math.max(rb[2], pb[2]), Math.max(rb[3], pb[3])];
+    for (k = 0; k < 4; k++) if (Math.abs(ub[k] - wb[k]) > 1e-3) return null;
+    return res;
+  }
+  // 非零規則的填色換成奇偶規則的一組圈。回傳 {rings: 主組的圈, src: 各圈對應原本第幾圈（合併產生的新圈為 -1）, extra: 要另成一組的原圈}
+  //  ．各圈方向相同：填滿的範圍就是各圈的聯集，重疊的圈合併成單一外框；合併不了的另成一組各自填滿（外觀相同）
+  //  ．方向有正有反：外框與洞留在主組，疊在別圈上面卻不是洞的圈另成一組
+  function nzResolve(rings) {
+    var n = rings.length, sg = [], bb = [], i, j, pos = 0, neg = 0, main = [], src = [], extra = [];
+    for (i = 0; i < n; i++) { sg.push(ringSign(rings[i])); bb.push(ringBB([rings[i]])); if (sg[i] > 0) pos++; else if (sg[i] < 0) neg++; }
+    if (pos && neg) {
+      var own = nzGroups(rings);
+      for (i = 0; i < n; i++) if (own[i]) extra.push(i); else { main.push(rings[i]); src.push(i); }
+      return { rings: main, src: src, extra: extra };
+    }
+    var ov = new Uint8Array(n), nc = 0, np = 0;
+    for (i = 0; i < n; i++) if (sg[i]) for (j = i + 1; j < n; j++) if (sg[j] && !(bb[i][2] < bb[j][0] || bb[j][2] < bb[i][0] || bb[i][3] < bb[j][1] || bb[j][3] < bb[i][1])) ov[i] = ov[j] = 1;
+    for (i = 0; i < n; i++) if (ov[i]) { nc++; np += rings[i].length / 2; } else { main.push(rings[i]); src.push(i); }
+    var can = nc <= 200 && np <= 20000;
+    for (i = 0; i < n; i++) {
+      if (!ov[i]) continue;
+      var u = can ? unionRing(main, rings[i]) : null;
+      if (!u) { extra.push(i); continue; }
+      var from = new Map(); for (j = 0; j < main.length; j++) from.set(main[j], src[j]);
+      src = u.map(function (r) { return from.has(r) ? from.get(r) : (r === rings[i] ? i : -1); }); main = u;
+    }
+    return { rings: main, src: src, extra: extra };
   }
   // 用任意多邊形裁切一條線：keepInside 為 true 留多邊形內（裁切範圍），false 留多邊形外（白色遮罩）
   function cutRings(p, rings, bb, keepInside, out, mg) {
@@ -1594,6 +1676,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     }
     var polys = data.polys.map(function (p) {
       var q = { pts: rArr(p.pts), closed: p.closed, kind: p.kind, color: p.color, w: p.w, dash: p.dash, dp: p.dp, layer: p.layer, fid: p.fid };
+      if (p.wide) q.wide = p.wide; if (p.fs) q.fs = true;
       if (p.circle) q.circle = [rx(p.circle[0], p.circle[1]), ry(p.circle[0], p.circle[1]), p.circle[2]];
       if (p.v) { q.v = rArr(p.v); q.b = p.b; }
       return q;
@@ -1659,7 +1742,8 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     function H() { return (hd++).toString(16).toUpperCase(); }
     function lit(v) { return function () { return v; }; } // 給 replace 用：照字面填入
     // 寫進 DXF 的字串一律先去掉換行與控制字元：DXF 一行一個值，字串裡有換行就會被當成別的資料
-    function esc(s) { s = String(s).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' '); return old ? s.replace(/[^\x20-\x7e]/g, function (ch) { var cp = ch.charCodeAt(0); return cp >= 0xd800 && cp <= 0xdfff ? '' : '\\U+' + ('0000' + cp.toString(16).toUpperCase()).slice(-4); }) : s; }
+    // R2000 的非 ASCII 字寫成 \U+XXXX；基本平面以外的字（部分罕用漢字）寫成前後兩個代理碼。落單的代理碼不是有效文字，去掉
+    function esc(s) { s = String(s).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, ''); return old ? s.replace(/[^\x20-\x7e]/g, function (ch) { return '\\U+' + ('0000' + ch.charCodeAt(0).toString(16).toUpperCase()).slice(-4); }) : s; }
     function tc(rgb) { return old || (rgb < 0x282828 && aci(rgb) === 7) ? '' : '420\n' + rgb + '\n'; }
     function useLayer(l) {
       var mp = map[l.name.toUpperCase()];
@@ -2147,7 +2231,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     return JSON.stringify(gj, null, 2);
   }
 
-  root.PDF2DXF = { nzGroups: nzGroups, autoThreshold: autoThreshold, calGlobal: calGlobal, crc32: crc32, fillClipRect: fillClipRect, geoRings: geoRings, fillCut: fillCut, inRings: inRings, cutRings: cutRings, pickImageTrace: pickImageTrace, bridgeGaps: bridgeGaps, fitCircle: fitCircle, toWgs84: toWgs84, geoCheck: geoCheck, fitGeo: fitGeo, sheetXform: sheetXform, rotateData: rotateData, binarize: binarize, straighten: straighten, adaptive: adaptive, joinPolys: joinPolys, clipData: clipData, layerOf: layerOf, mergeDashes: mergeDashes, extractVector: extractVector, traceBitmap: traceBitmap, buildDxf: buildDxf, buildSvg: buildSvg, buildGeoJson: buildGeoJson, zip: zip, PT_MM: PT_MM, otsu: otsu, aci: aci };
+  root.PDF2DXF = { nzResolve: nzResolve, unionRing: unionRing, nzGroups: nzGroups, autoThreshold: autoThreshold, calGlobal: calGlobal, crc32: crc32, fillClipRect: fillClipRect, geoRings: geoRings, fillCut: fillCut, inRings: inRings, cutRings: cutRings, pickImageTrace: pickImageTrace, bridgeGaps: bridgeGaps, fitCircle: fitCircle, toWgs84: toWgs84, geoCheck: geoCheck, fitGeo: fitGeo, sheetXform: sheetXform, rotateData: rotateData, binarize: binarize, straighten: straighten, adaptive: adaptive, joinPolys: joinPolys, clipData: clipData, layerOf: layerOf, mergeDashes: mergeDashes, extractVector: extractVector, traceBitmap: traceBitmap, buildDxf: buildDxf, buildSvg: buildSvg, buildGeoJson: buildGeoJson, zip: zip, PT_MM: PT_MM, otsu: otsu, aci: aci };
   if (typeof WorkerGlobalScope !== 'undefined' && root instanceof WorkerGlobalScope) { // 背景執行掃描描線
     root.onmessage = function (ev) {
       var m = ev.data, g = m.gray;
@@ -2334,6 +2418,8 @@ function sizeName(w,h){
 }
 function tick(){return new Promise(function(r){setTimeout(r,0);});}
 function setStatus(el,msg,cls){el.textContent=msg||'';el.className='status'+(cls?' '+cls:'');}
+// 轉換進行中不能改頁面的狀態（旋轉、框選、比例、定位、原點、清除檔案）：還沒轉到的頁面會跟著變
+function locked(){if(!busy)return false;setStatus($('pvStatus'),curLang==='en'?'A conversion is running. Wait for it to finish, or cancel it first.':'轉換進行中，這個操作會改到還沒轉的頁面。請等轉換完成，或先按「取消轉換」。','bad');return true;}
 
 /* ---------- 連動／互斥選項與文案同步 ---------- */
 var hosted=!!(window.claude&&typeof window.claude.use==='function');
@@ -2572,7 +2658,7 @@ async function dataOf(p,o){
     if(o.dashm){if(!v.merged)v.merged=PDF2DXF.mergeDashes(v.polys);polys=v.merged;}
     if(!o.fill)polys=polys.filter(function(q){return q.kind!=='F';});
     else if(!o.hatch)polys=polys.filter(function(q){return !q.fs;}); // 有外框的填色：外框模式下只留外框，實心填充模式才輸出填充
-    if(!o.arc)polys=polys.map(function(q){return q.v||q.circle?{pts:q.pts,closed:q.closed,kind:q.kind,color:q.color,w:q.w,dash:q.dash,dp:q.dp,layer:q.layer,fid:q.fid}:q;});
+    if(!o.arc)polys=polys.map(function(q){if(!q.v&&!q.circle)return q;var c=Object.assign({},q);delete c.v;delete c.b;delete c.circle;return c;});
     if(Math.abs(deg)>1e-6){
       var rd=PDF2DXF.rotateData({w:p.baseW,h:p.baseH,polys:polys,texts:texts,kind:kind},deg);
       polys=rd.polys;texts=rd.texts;
@@ -2629,7 +2715,7 @@ function renderList(){
       var chip=document.createElement('span');p.chip=chip;
       var sc=document.createElement('span');sc.className='sc';sc.append('1:');
       var inp=document.createElement('input');inp.type='number';inp.min='0';inp.step='any';inp.id='sc'+fi+'_'+p.n;inp.placeholder=String(gScale());inp.value=p.scale||'';inp.setAttribute('aria-label','第 '+p.n+' 頁比例');
-      inp.onchange=function(){var v=+inp.value;p.scale=Number.isFinite(v)&&v>0?v:null;refreshGo();}; p.inp=inp; sc.appendChild(inp);
+      inp.onchange=function(){if(locked()){inp.value=p.scale||'';return;}var v=+inp.value;p.scale=Number.isFinite(v)&&v>0?v:null;refreshGo();}; p.inp=inp; sc.appendChild(inp);
       row.append(cb,bt,chip,sc);box.appendChild(row);updateChip(p);
     });
   });
@@ -2906,7 +2992,7 @@ function snapPt(x,y,r){
 $('ov').addEventListener('click',function(ev){
   if(!cur||suppressClick||spaceDown)return;
   var r=$('ov').getBoundingClientRect(),x=(ev.clientX-r.left)/r.width*cur.w,y=cur.h-(ev.clientY-r.top)/r.height*cur.h;
-  if(originPick){cur.origin=snapPt(x,y,r);$('originMsg').textContent='已設定本頁原點為點擊位置 (0, 0)（圖上顯示藍色座標軸）。';renderList();drawOverlay();return;}
+  if(originPick){if(locked())return;cur.origin=snapPt(x,y,r);$('originMsg').textContent='已設定本頁原點為點擊位置 (0, 0)（圖上顯示藍色座標軸）。';renderList();drawOverlay();return;}
   if(warp){if(warp.pts.length>=4)warp.pts=[];warp.pts.push([x,y]);warpUpdate();drawOverlay();return;}
   if(crop){if(crop.pts.length>=2)crop.pts=[];crop.pts.push([x,y]);cropUpdate();drawOverlay();return;}
   if(geo){geo.pts.push({p:snapPt(x,y,r),E:'',N:''});geoRows();geoUpdate();drawOverlay();return;}
@@ -2914,6 +3000,7 @@ $('ov').addEventListener('click',function(ev){
   cal.pts.push(snapPt(x,y,r));calUpdate();drawOverlay();
 });
 function calApply(all){
+  if(locked())return;
   var s=calScale();if(!s)return; s=+s.toPrecision(8);if(Math.abs(s-Math.round(s))<s*2e-6&&Math.round(s)>0)s=Math.round(s);
   if(all){var gsv=PDF2DXF.calGlobal(s,cur.uu);$('scale').value=gsv;allPages().forEach(function(p){p.scale=null;if(p.inp){p.inp.value='';p.inp.placeholder=String(gsv);}});} // 整體比例還會再乘各頁的 UserUnit，先除回去
   else{cur.scale=s;if(cur.inp)cur.inp.value=s;}
@@ -2926,9 +3013,9 @@ function originStart(){ if(!cur)return; endTools(); originPick=true;$('originPan
 function originEnd(){ originPick=false;$('originPanel').hidden=true;$('sheet').classList.remove('pick');$('originBtn').classList.remove('on');$('originBtn').setAttribute('aria-pressed','false');drawOverlay(); }
 $('originBtn').onclick=function(){originPick?originEnd():originStart();};
 $('originCancel').onclick=originEnd;
-$('originBL').onclick=function(){if(!cur)return;cur.origin=null;$('originMsg').textContent='已重設為左下角原點 (0, 0)。';renderList();drawOverlay();};
-$('originMid').onclick=function(){if(!cur)return;cur.origin=[cur.w/2,cur.h/2];$('originMsg').textContent='已設定圖面中心為原點 (0, 0)（圖上顯示藍色座標軸）。';renderList();drawOverlay();};
-$('originAll').onclick=function(){if(!cur)return;cur.file.pages.forEach(function(p){p.origin=cur.origin?cur.origin.slice():null;});$('originMsg').textContent='已將目前原點設定套用到同檔所有頁。';renderList();};
+$('originBL').onclick=function(){if(!cur||locked())return;cur.origin=null;$('originMsg').textContent='已重設為左下角原點 (0, 0)。';renderList();drawOverlay();};
+$('originMid').onclick=function(){if(!cur||locked())return;cur.origin=[cur.w/2,cur.h/2];$('originMsg').textContent='已設定圖面中心為原點 (0, 0)（圖上顯示藍色座標軸）。';renderList();drawOverlay();};
+$('originAll').onclick=function(){if(!cur||locked())return;cur.file.pages.forEach(function(p){p.origin=cur.origin?cur.origin.slice():null;});$('originMsg').textContent='已將目前原點設定套用到同檔所有頁。';renderList();};
 
 /* 旋轉／微調傾角工具 */
 function rotStart(){
@@ -2945,7 +3032,7 @@ function applyPageRot(){
 // 90° 旋轉與重設可以一次套用到所有勾選的頁面；微調傾角每頁不同，仍只作用在目前這一頁
 function rotTargets(){var t=$('rotAll').checked?allPages().filter(function(p){return p.sel;}):[];if(cur&&t.indexOf(cur)<0)t.push(cur);return t;}
 function rotMany(fn){
-  if(!cur)return;
+  if(!cur||locked())return;
   var t=rotTargets();
   t.forEach(function(p){fn(p);if(p!==cur){updatePageDims(p);p.scan=null;p.scanPending=null;p.geo=null;p.crop=null;p.origin=null;}});
   applyPageRot();
@@ -2957,9 +3044,9 @@ $('rotCCW').onclick=function(){rotMany(function(p){p.rot=((p.rot||0)+270)%360;})
 $('rotCW').onclick=function(){rotMany(function(p){p.rot=((p.rot||0)+90)%360;});};
 $('rotReset').onclick=function(){$('deskewRange').value=0;$('deskewNum').value=0;rotMany(function(p){p.rot=0;p.deskew=0;});};
 $('deskewRange').oninput=function(){$('deskewNum').value=this.value;};
-$('deskewRange').onchange=function(){if(!cur)return;cur.deskew=+this.value||0;applyPageRot();};
+$('deskewRange').onchange=function(){if(!cur)return;if(locked()){this.value=$('deskewNum').value=cur.deskew||0;return;}cur.deskew=+this.value||0;applyPageRot();};
 $('deskewAuto').onclick=async function(){
-  var p=cur;if(!p)return;
+  var p=cur;if(!p||locked())return;
   if(kindOf(p)!=='scan'){$('rotMsg').textContent='自動偵測傾角只用於掃描圖與圖片；向量頁請直接用 90° 旋轉。';return;}
   $('rotMsg').textContent='偵測傾角中…';
   var polys;try{polys=await scanOf(p,opts());}catch(e){$('rotMsg').textContent='偵測失敗：無法描線。';return;}
@@ -2971,7 +3058,7 @@ $('deskewAuto').onclick=async function(){
   $('deskewNum').value=v;$('deskewRange').value=v;p.deskew=v;applyPageRot();
   $('rotMsg').textContent='偵測到傾斜 '+a.toFixed(2)+'°，已把微調角度設為 '+v+'°。可按「疊合」核對，不滿意可再按一次或手動調整。';
 };
-$('deskewNum').onchange=function(){if(!cur)return;var v=Math.max(-15,Math.min(15,+this.value||0));this.value=v;$('deskewRange').value=v;cur.deskew=v;applyPageRot();};
+$('deskewNum').onchange=function(){if(!cur)return;if(locked()){this.value=$('deskewRange').value=cur.deskew||0;return;}var v=Math.max(-15,Math.min(15,+this.value||0));this.value=v;$('deskewRange').value=v;cur.deskew=v;applyPageRot();};
 
 /* ---------- 四角拉正 ---------- */
 function warpStart(){ if(!cur||!cur.isImg)return; endTools(); warp={pts:[]};$('warp').hidden=false;$('sheet').classList.add('pick');$('warpBtn').classList.add('on');$('warpBtn').setAttribute('aria-pressed','true');$('warpReset').hidden=!cur.warped;warpUpdate();drawOverlay(); }
@@ -2986,6 +3073,7 @@ function solve8(A,b){
   return x;
 }
 async function warpApply(){
+  if(locked())return;
   var p=cur;if(!p||!p.isImg||!warp||warp.pts.length<4)return;
   var P=warp.pts.map(function(c){return [c[0]/p.w*p.pxW,(p.h-c[1])/p.h*p.pxH];});
   var cx=0,cy=0;P.forEach(function(q){cx+=q[0]/4;cy+=q[1]/4;});
@@ -3022,6 +3110,7 @@ async function warpApply(){
   warpEnd();renderList();await show(p);setStatus($('pvStatus'),note,'ok');
 }
 function warpReset(){
+  if(locked())return;
   var p=cur;if(!p||!p.warped)return;
   p.src=p.orig;p.pxW=p.orig.naturalWidth;p.pxH=p.orig.naturalHeight;p.baseW=p.w=p.pxW*72/(p.dpi||200);p.baseH=p.h=p.pxH*72/(p.dpi||200);p.rot=0;p.deskew=0;p.vec={w:p.w,h:p.h,polys:[],texts:[],images:1};p.scan=null;p.scanPending=null;p.warped=false;p.scale=null;p.geo=null;p.crop=null;p.origin=null;
   warpEnd();renderList();show(p);
@@ -3057,6 +3146,7 @@ function geoUpdate(){
   $('geoMsg').textContent=msg;$('geoApply').disabled=$('geoAll').disabled=!fit;
 }
 function geoApply(all){
+  if(locked())return;
   var v=geo?geoValid():null;if(!v||v.src.length<2||!PDF2DXF.fitGeo(v))return;
   var g={src:v.src,dst:v.dst},m=$('geoMsg').textContent,ps=all?cur.file.pages:[cur];
   ps.forEach(function(p){p.geo={src:g.src.slice(),dst:g.dst.slice()};});
@@ -3065,7 +3155,7 @@ function geoApply(all){
 function cropStart(){ if(!cur)return; endTools(); crop={pts:[]};$('crop').hidden=false;$('sheet').classList.add('pick');$('cropBtn').classList.add('on');$('cropBtn').setAttribute('aria-pressed','true');$('cropClear').hidden=!cur.crop;cropUpdate();drawOverlay(); }
 function cropEnd(){ crop=null;$('crop').hidden=true;$('sheet').classList.remove('pick');$('cropBtn').classList.remove('on');$('cropBtn').setAttribute('aria-pressed','false');drawOverlay(); }
 function cropUpdate(){ var n=crop?crop.pts.length:0;$('cropMsg').textContent=n<2?'在圖上點選要保留範圍的兩個對角（已選 '+n+'/2）。':'已選範圍。按「只轉框內」後，預覽與下載都只保留框內內容。';$('cropApply').disabled=$('cropAll').disabled=n<2; }
-function cropApply(all){ if(!crop||crop.pts.length<2)return; var c=[crop.pts[0][0],crop.pts[0][1],crop.pts[1][0],crop.pts[1][1]];(all===true?cur.file.pages:[cur]).forEach(function(p){p.crop=c.slice();});cropEnd();renderList();setStatus($('pvStatus'),'已設定'+(all===true?'同檔所有頁':'本頁')+'轉換範圍。','ok');if(viewMode!=='src')drawOverlay(); }
+function cropApply(all){ if(locked())return; if(!crop||crop.pts.length<2)return; var c=[crop.pts[0][0],crop.pts[0][1],crop.pts[1][0],crop.pts[1][1]];(all===true?cur.file.pages:[cur]).forEach(function(p){p.crop=c.slice();});cropEnd();renderList();setStatus($('pvStatus'),'已設定'+(all===true?'同檔所有頁':'本頁')+'轉換範圍。','ok');if(viewMode!=='src')drawOverlay(); }
 
 /* ---------- 轉換與下載 (DXF / SVG / GeoJSON) ---------- */
 async function saveBlob(name,blob){
@@ -3365,7 +3455,7 @@ $('presetExp').onclick=function(){
 };
 $('presetImp').onclick=function(){$('presetFile').click();};
 $('presetFile').onchange=async function(){
-  var f=this.files&&this.files[0];this.value='';if(!f)return;
+  var f=this.files&&this.files[0];this.value='';if(!f||locked())return;
   try{var o=JSON.parse(await f.text());applySettingsObj(o);saveSettings();var np=o._pages?applyPagesState(o._pages):-1;setStatus($('status'),'已匯入設定檔 '+f.name+'。'+(np>0?'已還原 '+np+' 頁的比例、旋轉、定位、框選與原點。':np===0?'檔案裡有頁面狀態，但目前載入的檔案名稱對不上，沒有還原。':''),'ok');}
   catch(e){setStatus($('status'),'設定檔格式不正確，無法匯入。','bad');}
 };
@@ -3415,6 +3505,7 @@ $('scaleChips').addEventListener('click',function(e){
 $('selAll').onclick=function(){allPages().forEach(function(p){p.sel=true;});renderList();};
 $('selNone').onclick=function(){allPages().forEach(function(p){p.sel=false;});renderList();};
 $('clear').onclick=function(){
+  if(locked())return;
   files.forEach(function(f){try{if(f.doc)f.doc.destroy();}catch(e){}if(f.blobUrl)URL.revokeObjectURL(f.blobUrl);});
   files=[];cur=null;recentPages=[];lastLayerData=null;hiddenLayers={};endTools();syncOptionStates();
   $('warpBtn').disabled=true;$('sheet').hidden=true;$('empty').hidden=false;$('coordHud').hidden=true;
@@ -3597,9 +3688,9 @@ window.addEventListener('resize',applyZoom);
 $('calBtn').onclick=function(){cal?calEnd():calStart();};
 $('calCancel').onclick=calEnd;$('calReset').onclick=function(){if(cal){cal.pts=[];calUpdate();drawOverlay();}};
 $('geoBtn').onclick=function(){geo?geoEnd():geoStart();};$('geoCancel').onclick=geoEnd;$('geoApply').onclick=function(){geoApply(false);};$('geoAll').onclick=function(){geoApply(true);};
-$('geoClear').onclick=function(){if(cur){cur.geo=null;geoEnd();renderList();}};
+$('geoClear').onclick=function(){if(cur&&!locked()){cur.geo=null;geoEnd();renderList();}};
 $('cropBtn').onclick=function(){crop?cropEnd():cropStart();};$('cropCancel').onclick=cropEnd;$('cropApply').onclick=function(){cropApply(false);};$('cropAll').onclick=function(){cropApply(true);};
-$('cropClear').onclick=function(){if(cur){cur.crop=null;cropEnd();renderList();if(viewMode!=='src')drawOverlay();}};
+$('cropClear').onclick=function(){if(cur&&!locked()){cur.crop=null;cropEnd();renderList();if(viewMode!=='src')drawOverlay();}};
 $('warpBtn').onclick=function(){warp?warpEnd():warpStart();};$('warpCancel').onclick=warpEnd;$('warpApply').onclick=warpApply;$('warpReset').onclick=warpReset;
 $('calDist').oninput=calUpdate;$('calUnit').onchange=calUpdate;
 $('calPage').onclick=function(){calApply(false);};$('calAll').onclick=function(){calApply(true);};

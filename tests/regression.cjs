@@ -190,17 +190,77 @@ const vecTests=vm.runInContext(`
   check('a line drawn right after a rectangle starts from its corner',rc.polys.length===2&&near(rc.polys[1].pts,[10,10,100,100]));
   var two=[['moveTo',500,100],['lineTo',600,100],['lineTo',600,200],['lineTo',500,200],['closePath'],['moveTo',550,150],['lineTo',650,150],['lineTo',650,250],['lineTo',550,250],['closePath']];
   var nzf=await ex([[OPS.setFillRGBColor,[0,0,255]],path(two),[OPS.fill]]),eof=await ex([[OPS.setFillRGBColor,[0,0,255]],path(two),[OPS.eoFill]]);
-  check('non-zero fill keeps overlapping areas solid',nzf.polys.length===2&&nzf.polys[0].fid!==nzf.polys[1].fid);
+  function ar(a){var t=0;for(var i=0,j=a.length/2-1;i<a.length/2;j=i++)t+=a[2*j]*a[2*i+1]-a[2*i]*a[2*j+1];return Math.abs(t)/2;}
+  check('non-zero fill merges overlapping same-direction rings into one outline',nzf.polys.length===1&&nzf.polys[0].closed&&nzf.polys[0].pts.length===16&&Math.abs(ar(nzf.polys[0].pts)-17500)<1e-6);
   check('even-odd fill still groups its rings',eof.polys.length===2&&eof.polys[0].fid===eof.polys[1].fid);
   var gl=await ex([[OPS.setFillRGBColor,[0,0,255]],path([['moveTo',0,0],['lineTo',100,0],['lineTo',100,100],['lineTo',0,100],['closePath'],['moveTo',20,20],['lineTo',20,40],['lineTo',40,40],['lineTo',40,20],['closePath']]),[OPS.fill]]);
   check('non-zero fill keeps a counter-wound inner ring as a hole',gl.polys.length===2&&gl.polys[0].fid===gl.polys[1].fid);
   var hz=PDF2DXF.buildDxf([{data:nzf,scale:1}],{unit:'mm',layerMode:'single',ver:'R2010',hatch:true},DXF_TPL);
-  check('overlapping non-zero fill becomes two solid hatches',(hz.match(/\\n  0\\nHATCH\\n/g)||[]).length===2);
+  check('overlapping non-zero fill becomes one solid hatch with one boundary',(hz.match(/\\n  0\\nHATCH\\n/g)||[]).length===1&&/\\n 91\\n1\\n/.test(hz));
+  var sq=function(x,y,w,h){return [['moveTo',x,y],['lineTo',x+w,y],['lineTo',x+w,y+h],['lineTo',x,y+h],['closePath']];};
+  var ins=await ex([[OPS.setFillRGBColor,[0,0,255]],path(sq(0,0,100,100).concat(sq(20,20,20,20))),[OPS.fill]]);
+  check('non-zero fill drops a same-direction ring that lies inside another',ins.polys.length===1&&Math.abs(ar(ins.polys[0].pts)-10000)<1e-6);
+  var three=await ex([[OPS.setFillRGBColor,[0,0,255]],path(sq(0,0,100,100).concat(sq(50,50,100,100),sq(120,120,100,100),sq(400,400,10,10))),[OPS.fill]]);
+  check('a chain of overlapping rings merges into one outline, separate rings stay',three.polys.length===2&&three.polys[0].fid===three.polys[1].fid&&Math.abs(three.polys.reduce(function(t,q){return t+ar(q.pts);},0)-(10000+10000-2500+10000-900+100))<1e-6);
+  var ringLike=await ex([[OPS.setFillRGBColor,[0,0,255]],path(sq(95,100,110,20).concat(sq(180,95,20,110),sq(95,180,110,20),sq(100,95,20,110))),[OPS.fill]]);
+  check('rings that enclose a gap merge into an outer outline and a hole',ringLike.polys.length===2&&ringLike.polys[0].fid===ringLike.polys[1].fid&&Math.abs(ar(ringLike.polys[0].pts)-10800)<1e-6&&Math.abs(ar(ringLike.polys[1].pts)-3600)<1e-6);
+  var flush=await ex([[OPS.setFillRGBColor,[0,0,255]],path(sq(0,0,100,20).concat(sq(80,0,20,100),sq(0,80,100,20),sq(0,0,20,100))),[OPS.fill]]);
+  check('rings whose edges coincide fall back to separate solid areas',flush.polys.length===4&&flush.polys.every(function(q){return q.closed&&Math.abs(ar(q.pts)-2000)<1e-6;}));
+  var adj=await ex([[OPS.setFillRGBColor,[0,0,255]],path(sq(0,0,10,10).concat(sq(10,0,10,10))),[OPS.fill]]);
+  check('rings that only share an edge are both kept as solid areas',adj.polys.length===2&&adj.polys.every(function(q){return q.closed&&Math.abs(ar(q.pts)-100)<1e-6;}));
+  function tx(items){var pg={getViewport:function(){return {width:842,height:595,transform:[1,0,0,-1,0,595]};},getOperatorList:async function(){return {fnArray:[],argsArray:[]};},getTextContent:async function(){return {items:items};}};return PDF2DXF.extractVector(pg,{OPS:OPS},{noWide:true});}
+  var vt=await tx([{str:'中文',dir:'ttb',width:20,height:40,transform:[20,0,0,20,300,500],hasEOL:false},{str:'AB',dir:'ltr',width:20,height:10,transform:[10,0,0,10,50,50],hasEOL:false}]);
+  check('vertical text becomes one upright character per TEXT, top to bottom',vt.texts.length===3&&vt.texts[0].str==='中'&&vt.texts[1].str==='文'&&Math.abs(vt.texts[0].x-290)<1e-6&&Math.abs(vt.texts[0].y-482.4)<1e-6&&Math.abs(vt.texts[1].x-290)<1e-6&&Math.abs(vt.texts[1].y-462.4)<1e-6&&vt.texts[0].rot===0&&vt.texts[2].str==='AB');
+  var vr=await tx([{str:'中文',dir:'ttb',width:20,height:40,transform:[0,20,-20,0,100,100],hasEOL:false}]);
+  check('rotated vertical text advances along the rotated direction',vr.texts.length===2&&Math.abs(vr.texts[0].x-117.6)<1e-6&&Math.abs(vr.texts[0].y-90)<1e-6&&Math.abs(vr.texts[1].x-137.6)<1e-6&&Math.abs(vr.texts[1].y-90)<1e-6&&Math.abs(vr.texts[0].rot-90)<1e-6);
 })()
 `,ctx);
 vecTests.then(function(){console.log('PASS vector extraction tests finished');},function(e){console.error('FAIL '+(e&&e.message||e));process.exitCode=1;});
+vm.runInContext(`
+var rare={data:{w:842,h:595,polys:[],texts:[{x:10,y:10,h:10,str:'\\ud842\\udfb7野家\\ud800x',rot:0,w:30}]},scale:1};
+var r0=PDF2DXF.buildDxf([rare],{unit:'mm',layerMode:'single',ver:'R2000'},DXF_TPL),r1=PDF2DXF.buildDxf([rare],{unit:'mm',layerMode:'single',ver:'R2010'},DXF_TPL);
+check('R2000 writes characters outside the BMP as a surrogate pair',r0.indexOf('\\\\U+D842\\\\U+DFB7\\\\U+91CE\\\\U+5BB6x')>0);
+check('lone surrogates are removed from text',r1.indexOf('\\ud842\\udfb7野家x')>0&&!/\\ud800x/.test(r1));
+var rw=PDF2DXF.rotateData({w:100,h:50,polys:[{pts:[0,0,100,0],closed:false,kind:'S',color:0,w:0.5,wide:2,fs:true}],texts:[]},90);
+check('rotating a page keeps wide-line width',rw.polys[0].wide===2&&rw.polys[0].fs===true&&Math.abs(rw.w-50)<1e-9);
+var un=PDF2DXF.unionRing([[0,0,100,0,100,100,0,100]],[50,50,150,50,150,150,50,150]);
+check('unionRing returns one outline for two overlapping squares',un&&un.length===1&&un[0].length===16);
+var keepA=[0,0,10,0,10,10,0,10],un2=PDF2DXF.unionRing([keepA,[100,100,200,100,200,200,100,200]],[150,150,250,150,250,250,150,250]);
+check('unionRing leaves untouched rings as the same array',un2&&un2.length===2&&un2.indexOf(keepA)>=0);
+`,ctx);
 new vm.Script(scripts.at(-1).at(2));
 console.log('PASS UI script syntax');
+{
+  // 轉換進行中會改到頁面狀態的操作都要先檢查 locked()
+  const ui=scripts.at(-1).at(2);
+  const need=[/function calApply\(all\)\{\s*if\(locked\(\)\)return;/,/async function warpApply\(\)\{\s*if\(locked\(\)\)return;/,/function warpReset\(\)\{\s*if\(locked\(\)\)return;/,/function geoApply\(all\)\{\s*if\(locked\(\)\)return;/,/function cropApply\(all\)\{ if\(locked\(\)\)return;/,/function rotMany\(fn\)\{\s*if\(!cur\|\|locked\(\)\)return;/,/\$\('deskewRange'\)\.onchange=function\(\)\{if\(!cur\)return;if\(locked\(\)\)/,/\$\('deskewNum'\)\.onchange=function\(\)\{if\(!cur\)return;if\(locked\(\)\)/,/if\(originPick\)\{if\(locked\(\)\)return;/,/\$\('originBL'\)\.onclick=function\(\)\{if\(!cur\|\|locked\(\)\)return;/,/\$\('originMid'\)\.onclick=function\(\)\{if\(!cur\|\|locked\(\)\)return;/,/\$\('originAll'\)\.onclick=function\(\)\{if\(!cur\|\|locked\(\)\)return;/,/\$\('geoClear'\)\.onclick=function\(\)\{if\(cur&&!locked\(\)\)/,/\$\('cropClear'\)\.onclick=function\(\)\{if\(cur&&!locked\(\)\)/,/\$\('clear'\)\.onclick=function\(\)\{\s*if\(locked\(\)\)return;/,/inp\.onchange=function\(\)\{if\(locked\(\)\)/,/function locked\(\)\{if\(!busy\)return false;/];
+  const miss=need.filter(r=>!r.test(ui)).map(String);
+  console.log((miss.length?'FAIL':'PASS')+' page-state actions are locked while a conversion is running '+JSON.stringify(miss));
+  if(miss.length)process.exitCode=1;
+}
+// 用真的 pdf.js 開一份測試 PDF，從開檔一路做到 DXF
+const pdfTests=vecTests.then(async function(){
+  const pdfjs=require(path.join(__dirname,'..','vendor','pdfjs','pdf.min.js'));
+  pdfjs.GlobalWorkerOptions.workerSrc=path.join(__dirname,'..','vendor','pdfjs','pdf.worker.min.js');
+  const enc=new TextEncoder();
+  function strm(t,extra){return '<< '+(extra||'')+' /Length '+t.length+' >>\nstream\n'+t+'\nendstream';}
+  function pdf(objs){let chunks=['%PDF-1.4\n'],offs=[0],pos=chunks[0].length;objs.forEach((o,i)=>{const t=(i+1)+' 0 obj\n'+o+'\nendobj\n';offs.push(pos);chunks.push(t);pos+=enc.encode(t).length;});let x='xref\n0 '+(objs.length+1)+'\n0000000000 65535 f \n';for(let i=1;i<=objs.length;i++)x+=('0000000000'+offs[i]).slice(-10)+' 00000 n \n';x+='trailer\n<< /Size '+(objs.length+1)+' /Root 1 0 R >>\nstartxref\n'+pos+'\n%%EOF\n';chunks.push(x);return enc.encode(chunks.join(''));}
+  const content='0 0 0 RG 1 w 50 50 m 150 50 l S\n200 200 m 300 200 l 300 300 l h 250 400 l S\n0 0 1 rg 500 100 m 600 100 l 600 200 l 500 200 l h 550 150 m 650 150 l 650 250 l 550 250 l h f\n0 0 0 rg BT /F1 12 Tf 60 500 Td (HELLO) Tj ET';
+  const bytes=pdf(['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R /Annots [5 0 R] >>',strm(content),'<< /Type /Annot /Subtype /Stamp /Rect [400 300 500 350] /F 4 /AP << /N 6 0 R >> >>',strm('1 0 0 RG 2 w 0 0 m 100 50 l S','/Type /XObject /Subtype /Form /BBox [0 0 100 50] /Resources << >>'),'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']);
+  const doc=await pdfjs.getDocument({data:bytes,isEvalSupported:false,verbosity:0}).promise;
+  const v=await ctx.PDF2DXF.extractVector(await doc.getPage(1),pdfjs,{noWide:true});
+  const near=(p,q)=>p.length===q.length&&Array.prototype.every.call(p,(n,i)=>Math.abs(n-q[i])<1e-3);
+  const S=v.polys.filter(q=>q.kind==='S'),F=v.polys.filter(q=>q.kind==='F');
+  ctx.check('pdf.js: plain line is extracted',S.some(q=>near(q.pts,[50,50,150,50])));
+  ctx.check('pdf.js: annotation appearance lands on the annotation rectangle',S.some(q=>q.color===0xff0000&&near(q.pts,[400,300,500,350])));
+  ctx.check('pdf.js: line after a closed path starts from the path start',S.some(q=>near(q.pts,[200,200,250,400])));
+  ctx.check('pdf.js: overlapping non-zero fill is one outline',F.length===1&&F[0].pts.length===16);
+  ctx.check('pdf.js: text is extracted at its position',v.texts.length===1&&v.texts[0].str==='HELLO'&&Math.abs(v.texts[0].x-60)<1e-3&&Math.abs(v.texts[0].y-500)<1e-3);
+  const dxf=ctx.PDF2DXF.buildDxf([{data:v,scale:1}],{unit:'mm',layerMode:'single',ver:'R2010',hatch:true},ctx.DXF_TPL);
+  ctx.check('pdf.js: page converts to a complete DXF',dxf.trim().endsWith('EOF')&&!/NaN|undefined/.test(dxf)&&dxf.includes('HELLO')&&(dxf.match(/\n  0\nHATCH\n/g)||[]).length===1);
+  await doc.destroy();
+  console.log('PASS pdf.js end-to-end tests finished');
+}).catch(function(e){console.error('FAIL '+(e&&e.stack||e));process.exitCode=1;});
 {
   // 轉換用的資料只能依「轉換開始時記下的設定」產生，不能再讀畫面上的欄位；否則轉換途中改設定，前後頁會不一致
   const ui=scripts.at(-1).at(2),a=ui.indexOf('async function dataOf(p,o)'),b=ui.indexOf('/* ---------- 頁面清單'),body=a>=0&&b>a?ui.slice(a,b):'';

@@ -148,6 +148,57 @@ vm.runInContext(`
   console.log((pill&&pill===foot&&pill===sw&&pill===rd?'PASS':'FAIL')+' version label is the same in header, footer, service worker and README ('+[pill,foot,sw,rd].join(' ')+')');
   if(!(pill&&pill===foot&&pill===sw&&pill===rd))process.exitCode=1;
 }
+vm.runInContext(`
+['A$&B','A$$B',"WALL$'",'X$0$WALL','@@ACI@@'].forEach(function(nm){
+  ['R2010','R2000'].forEach(function(v){
+    var dq=PDF2DXF.buildDxf([{data:{w:842,h:595,polys:[{pts:[0,0,100,100],closed:false,kind:'S',color:0xff0000,w:0.1,layer:nm}],texts:[]},scale:1}],{unit:'mm',layerMode:'orig',ver:v},DXF_TPL);
+    var tb=dq.slice(dq.indexOf('\\n  2\\nLAYER\\n'),dq.indexOf('ENDTAB',dq.indexOf('\\n  2\\nLAYER\\n'))),tn=(tb.match(/AcDbLayerTableRecord\\n  2\\n[^\\n]*/g)||[]).map(function(x){return x.split('\\n')[2];});
+    var en=(dq.slice(dq.indexOf('ENTITIES')).match(/\\n  8\\n[^\\n]*/g)||[])[0].split('\\n')[2];
+    check(v+' layer name '+nm+' is written literally in the layer table',tn.length===3&&tn[2]===nm&&en===nm&&(nm==='@@ACI@@'||dq.indexOf('@@')<0)&&(dq.match(/\\n  0\\nLAYER\\n/g)||[]).length===3);
+  });
+});
+var dm=PDF2DXF.buildDxf([{data:{w:842,h:595,polys:[{pts:[0,0,100,100],closed:false,kind:'S',color:0,w:0.1,layer:'PLAIN'}],texts:[]},scale:1}],{unit:'mm',layerMode:'orig',ver:'R2010',layerMap:{PLAIN:{name:'N$&M',aci:0}}},DXF_TPL);
+check('renamed layer with $ is written literally',dm.indexOf('AcDbLayerTableRecord\\n  2\\nN$&M\\n')>0&&dm.indexOf('@@')<0);
+var sc=PDF2DXF.buildSvg([{data:{w:842,h:595,polys:[{pts:[0,0,100,100],closed:false,kind:'S',color:0,w:0.1,layer:'constructor'},{pts:[0,0,50,100],closed:false,kind:'S',color:0,w:0.1,layer:'toString'}],texts:[]},scale:1}],{unit:'mm',layerMode:'orig'},DXF_TPL);
+check('SVG accepts layers named like built-in properties',sc.indexOf('data-layer="constructor"')>0&&sc.indexOf('data-layer="toString"')>0);
+var fw=200,fh=120,fg=new Uint8Array(fw*fh);fg.fill(240);for(var fx=20;fx<180;fx++){for(var fk=0;fk<3;fk++)fg[(30+fk)*fw+fx]=10;fg[80*fw+fx]=170;}
+var fb=PDF2DXF.binarize(fg,fw,fh,false,0),ft=PDF2DXF.traceBitmap(fg,fw,fh,{tol:0.5}),fn=0;for(fx=20;fx<180;fx++)if(fb.bin[80*fw+fx]===0)fn++;
+check('binarize preview uses the same automatic threshold as tracing',fb.threshold===ft.threshold&&fn===160);
+check('manual threshold still wins in the binarize preview',PDF2DXF.binarize(fg,fw,fh,false,100).threshold===100);
+check('calibrating all pages divides out the page UserUnit',PDF2DXF.calGlobal(100,2)===50&&PDF2DXF.calGlobal(100,1)===100&&PDF2DXF.calGlobal(100)===100&&PDF2DXF.calGlobal(250.00001,2.5)===100);
+var sqA=[0,0,100,0,100,100,0,100],sqB=[50,50,150,50,150,150,50,150],sqIn=[20,20,40,20,40,40,20,40],sqHole=[20,20,20,40,40,40,40,20];
+check('non-zero fill: overlapping same-direction rings are grouped apart',PDF2DXF.nzGroups([sqA,sqB]).join()==='0,1');
+check('non-zero fill: opposite-direction inner ring stays a hole',PDF2DXF.nzGroups([sqA,sqHole]).join()==='0,0');
+check('non-zero fill: same-direction inner ring is not a hole',PDF2DXF.nzGroups([sqA,sqIn]).join()==='0,1');
+check('non-zero fill: separate rings stay together',PDF2DXF.nzGroups([sqA,[200,0,300,0,300,100,200,100]]).join()==='0,0');
+`,ctx);
+// 向量擷取：用假的頁面物件餵繪圖指令，不需要 pdf.js
+const vecTests=vm.runInContext(`
+(async function(){
+  var OPS={};['save','restore','transform','paintFormXObjectBegin','paintFormXObjectEnd','setLineWidth','setDash','beginMarkedContent','beginMarkedContentProps','endMarkedContent','setStrokeRGBColor','setFillRGBColor','setFillColorN','setGState','beginText','setTextMatrix','moveText','setLeadingMoveText','setLeading','nextLine','setTextRenderingMode','showText','showSpacedText','nextLineShowText','nextLineSetSpacingShowText','constructPath','stroke','closeStroke','fill','eoFill','fillStroke','eoFillStroke','closeFillStroke','closeEOFillStroke','endPath','clip','eoClip','paintImageXObject','paintJpegXObject','paintImageMaskXObject','paintInlineImageXObject','paintImageXObjectRepeat','moveTo','lineTo','curveTo','curveTo2','curveTo3','closePath','rectangle','beginAnnotation','endAnnotation'].forEach(function(n,i){OPS[n]=i+1;});
+  function ex(ops){var pg={getViewport:function(){return {width:842,height:595,transform:[1,0,0,-1,0,595]};},getOperatorList:async function(){return {fnArray:ops.map(function(o){return o[0];}),argsArray:ops.map(function(o){return o[1]||[];})};},getTextContent:async function(){return {items:[]};}};return PDF2DXF.extractVector(pg,{OPS:OPS},{noWide:true});}
+  function path(spec){var o=[],a=[];spec.forEach(function(x){o.push(OPS[x[0]]);for(var i=1;i<x.length;i++)a.push(x[i]);});return [OPS.constructPath,[o,a]];}
+  function near(p,q){return p.length===q.length&&p.every(function(v,i){return Math.abs(v-q[i])<1e-6;});}
+  var an=await ex([[OPS.setLineWidth,[3]],[OPS.beginAnnotation,['5R',[400,300,500,350],[1,0,0,1,400,300],[1,0,0,1,0,0],false]],[OPS.save],[OPS.setStrokeRGBColor,[255,0,0]],path([['moveTo',0,0],['lineTo',100,50]]),[OPS.stroke],[OPS.endAnnotation],path([['moveTo',10,10],['lineTo',20,20]]),[OPS.stroke]]);
+  check('annotation graphics are placed at the annotation position',an.polys.length===2&&near(an.polys[0].pts,[400,300,500,350])&&an.polys[0].color===0xff0000);
+  check('graphics state is restored after an annotation',near(an.polys[1].pts,[10,10,20,20])&&an.polys[1].color===0&&an.polys[1].w>1);
+  var ac=await ex([[OPS.beginAnnotation,['6R',[400,300,450,350],[1,0,0,1,400,300],[1,0,0,1,0,0],false]],path([['moveTo',0,25],['lineTo',100,25]]),[OPS.stroke],[OPS.endAnnotation]]);
+  check('annotation graphics are clipped to the annotation rectangle',ac.polys.length===1&&Math.abs(ac.polys[0].pts[0]-400)<0.1&&Math.abs(ac.polys[0].pts[2]-450)<0.1);
+  var cp=await ex([path([['moveTo',200,200],['lineTo',300,200],['lineTo',300,300],['closePath'],['lineTo',250,400]]),[OPS.stroke]]);
+  check('a line drawn right after closing a path starts from the path start',cp.polys.length===2&&cp.polys[0].closed&&near(cp.polys[1].pts,[200,200,250,400]));
+  var rc=await ex([path([['rectangle',10,10,50,30],['lineTo',100,100]]),[OPS.stroke]]);
+  check('a line drawn right after a rectangle starts from its corner',rc.polys.length===2&&near(rc.polys[1].pts,[10,10,100,100]));
+  var two=[['moveTo',500,100],['lineTo',600,100],['lineTo',600,200],['lineTo',500,200],['closePath'],['moveTo',550,150],['lineTo',650,150],['lineTo',650,250],['lineTo',550,250],['closePath']];
+  var nzf=await ex([[OPS.setFillRGBColor,[0,0,255]],path(two),[OPS.fill]]),eof=await ex([[OPS.setFillRGBColor,[0,0,255]],path(two),[OPS.eoFill]]);
+  check('non-zero fill keeps overlapping areas solid',nzf.polys.length===2&&nzf.polys[0].fid!==nzf.polys[1].fid);
+  check('even-odd fill still groups its rings',eof.polys.length===2&&eof.polys[0].fid===eof.polys[1].fid);
+  var gl=await ex([[OPS.setFillRGBColor,[0,0,255]],path([['moveTo',0,0],['lineTo',100,0],['lineTo',100,100],['lineTo',0,100],['closePath'],['moveTo',20,20],['lineTo',20,40],['lineTo',40,40],['lineTo',40,20],['closePath']]),[OPS.fill]]);
+  check('non-zero fill keeps a counter-wound inner ring as a hole',gl.polys.length===2&&gl.polys[0].fid===gl.polys[1].fid);
+  var hz=PDF2DXF.buildDxf([{data:nzf,scale:1}],{unit:'mm',layerMode:'single',ver:'R2010',hatch:true},DXF_TPL);
+  check('overlapping non-zero fill becomes two solid hatches',(hz.match(/\\n  0\\nHATCH\\n/g)||[]).length===2);
+})()
+`,ctx);
+vecTests.then(function(){console.log('PASS vector extraction tests finished');},function(e){console.error('FAIL '+(e&&e.message||e));process.exitCode=1;});
 new vm.Script(scripts.at(-1).at(2));
 console.log('PASS UI script syntax');
 

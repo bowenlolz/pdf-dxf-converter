@@ -218,7 +218,7 @@ footer a:hover{text-decoration:underline}
 <body>
 <header>
   <div class="hdr-left">
-    <h1><svg width="22" height="18" viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1" y="1" width="20" height="16"/><path d="M12 17v-5h9M16 12v5"/></svg><span data-i18n="title">PDF 轉 DXF 工程圖轉換</span><span class="ver-pill">v2.15</span></h1>
+    <h1><svg width="22" height="18" viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1" y="1" width="20" height="16"/><path d="M12 17v-5h9M16 12v5"/></svg><span data-i18n="title">PDF 轉 DXF 工程圖轉換</span><span class="ver-pill">v2.16</span></h1>
     <p data-i18n="subtitle">向量 PDF 直接取出線條與文字，掃描圖以中心線描圖。檔案只在這台裝置的瀏覽器內處理，不會上傳。</p>
   </div>
   <div class="hdr-right">
@@ -528,7 +528,7 @@ S_FF0000_W025=給水管,1
 </main>
 
 <footer>
-  <span>PDF → DXF Engineering Converter <strong>v2.15</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
+  <span>PDF → DXF Engineering Converter <strong>v2.16</strong> · <span data-i18n="footPriv">100% 瀏覽器本地運算，檔案不離開本機</span></span>
   <span>
     <a href="https://github.com/bowenlolz/pdf-dxf-converter" target="_blank" rel="noopener">GitHub</a> ·
     <a href="https://github.com/bowenlolz/pdf-dxf-converter/issues" target="_blank" rel="noopener" data-i18n="footIssue">問題回報</a>
@@ -586,15 +586,18 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       for (var c = 0; c < gs.cps.length && tmp.length; c++) { var t2 = []; for (var k = 0; k < tmp.length; k++) { var tq = tmp[k]; if (tq.kind === 'F' && tq.closed && tq.pts.length >= 6) { var fc2 = fillCut(tq, gs.cps[c].rings, gs.cps[c].bb, true); for (var k3 = 0; k3 < fc2.length; k3++) t2.push(fc2[k3]); } else cutRings(tq, gs.cps[c].rings, gs.cps[c].bb, true, t2); } tmp = t2; }
       for (c = 0; c < tmp.length; c++) polys.push(tmp[c]);
     }
-    var subs = [], cur = null, images = 0, imgQuads = [], imgArea = 0;
+    var subs = [], cur = null, reopen = null, images = 0, imgQuads = [], imgArea = 0; // reopen：子路徑閉合後的目前點（回到起點）
     var polys = [];
     var TOL = 0.02;
 
     function P(x, y) { return [ctm[0] * x + ctm[2] * y + ctm[4], H - (ctm[1] * x + ctm[3] * y + ctm[5])]; }
-    function start(p) { cur = { pts: [p[0], p[1]], closed: false, segs: [], hasC: false }; subs.push(cur); }
-    function lineTo(p) { if (!cur) start(p); else { cur.pts.push(p[0], p[1]); cur.segs.push({ i1: cur.pts.length / 2 - 1, c: null }); } }
+    function start(p) { reopen = null; cur = { pts: [p[0], p[1]], closed: false, segs: [], hasC: false }; subs.push(cur); }
+    function lineTo(p) {
+      if (!cur) { if (!reopen) { start(p); return; } start(reopen); } // 閉合後沒有 moveTo 就接著畫：從剛才那個子路徑的起點畫起
+      cur.pts.push(p[0], p[1]); cur.segs.push({ i1: cur.pts.length / 2 - 1, c: null });
+    }
     function bez(p1, p2, p3) {
-      if (!cur) start(p1);
+      if (!cur) start(reopen || p1);
       var n = cur.pts.length, x0 = cur.pts[n - 2], y0 = cur.pts[n - 1];
       var d1 = Math.hypot(x0 - 2 * p1[0] + p2[0], y0 - 2 * p1[1] + p2[1]);
       var d2 = Math.hypot(p1[0] - 2 * p2[0] + p3[0], p1[1] - 2 * p2[1] + p3[1]);
@@ -608,10 +611,10 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       cur.hasC = true;
     }
     function build(ops, a) {
-      var k = 0, last = null;
+      var k = 0, last = null, ms = null;
       for (var i = 0; i < ops.length; i++) {
         switch (ops[i]) {
-          case OPS.moveTo: last = [a[k], a[k + 1]]; start(P(a[k], a[k + 1])); k += 2; break;
+          case OPS.moveTo: last = ms = [a[k], a[k + 1]]; start(P(a[k], a[k + 1])); k += 2; break;
           case OPS.lineTo: last = [a[k], a[k + 1]]; lineTo(P(a[k], a[k + 1])); k += 2; break;
           case OPS.curveTo:
             bez(P(a[k], a[k + 1]), P(a[k + 2], a[k + 3]), P(a[k + 4], a[k + 5]));
@@ -622,16 +625,16 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
           case OPS.curveTo3:
             bez(P(a[k], a[k + 1]), P(a[k + 2], a[k + 3]), P(a[k + 2], a[k + 3]));
             last = [a[k + 2], a[k + 3]]; k += 4; break;
-          case OPS.closePath: if (cur) cur.closed = true; cur = null; break;
+          case OPS.closePath: if (cur) { cur.closed = true; reopen = [cur.pts[0], cur.pts[1]]; if (ms) last = ms; } cur = null; break;
           case OPS.rectangle:
             var x = a[k], y = a[k + 1], w = a[k + 2], h = a[k + 3]; k += 4;
             start(P(x, y)); lineTo(P(x + w, y)); lineTo(P(x + w, y + h)); lineTo(P(x, y + h));
-            cur.closed = true; cur = null; last = [x, y]; break;
+            cur.closed = true; reopen = [cur.pts[0], cur.pts[1]]; cur = null; last = ms = [x, y]; break;
         }
       }
     }
     var wipes = 0;
-    function emit(kind, close, fs) {
+    function emit(kind, close, fs, nz) { // nz：非零規則的填色（f、B、b），其餘填色為奇偶規則
       if (close && cur) cur.closed = true;
       var color = kind === 'F' ? gs.fc : gs.sc;
       if (hidden()) return;
@@ -669,8 +672,12 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       if (kind === 'F' && (color === 0xffffff || opt.noFill)) return;
       var det = Math.sqrt(Math.abs(ctm[0] * ctm[3] - ctm[1] * ctm[2]));
       var wmm = kind === 'S' ? Math.round(gs.lw * det * PT_MM * 100) / 100 : 0, fid = kind === 'F' ? ++fillId : 0, cl = gs.clip;
-      for (var i = 0; i < subs.length; i++) {
-        var s = subs[i];
+      // 輸出一律用奇偶規則挖洞。非零規則的填色裡，疊在別圈上面卻不是洞的圈要另成一組，否則重疊處會被挖空
+      var own = fid && nz && subs.length > 1 && subs.length <= 2000 ? nzGroups(subs.map(function (s0) { return s0.pts; })) : null, ord = [], oi;
+      for (oi = 0; oi < subs.length; oi++) if (!own || !own[oi]) ord.push(oi);
+      if (own) for (oi = 0; oi < subs.length; oi++) if (own[oi]) ord.push(oi);
+      for (var io = 0; io < ord.length; io++) {
+        var i = ord[io], s = subs[i];
         if (s.pts.length < 4) continue;
         if (kind === 'S' && s.asWide && s.wideColor === color) continue; // 已還原成寬線的填滿矩形，不再重複輸出外框
         var fin = 0; for (var z = 0; z < s.pts.length; z++) fin += s.pts[z]; if (!isFinite(fin)) continue;
@@ -686,7 +693,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
         var q = { pts: s.pts, closed: (s.closed || kind === 'F') && s.pts.length > 4, kind: kind, color: color, w: wmm, dash: kind === 'S' && gs.dash, layer: layerName() };
         if (q.dash && gs.da) { q.dp = gs.da.map(function (v) { return v * det; }); if (q.dp.length % 2) q.dp = q.dp.concat(q.dp); }
         if (s.hasC && !opt.noArc) { var r = arcify(s); if (r) { if (r.circle) q.circle = r.circle; else { q.v = r.v; q.b = r.b; } } }
-        if (fid) { q.fid = fid; if (fs) q.fs = true; }
+        if (fid) { q.fid = own && own[i] ? ++fillId : fid; if (fs) q.fs = true; }
         pushClipped(q, cl);
       }
     }
@@ -702,8 +709,8 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
       }
       tfresh = false;
     }
-    function done() { if (pendClip) applyClip(); subs = []; cur = null; }
-    var mc = [], ocSeq = [];
+    function done() { if (pendClip) applyClip(); subs = []; cur = null; reopen = null; }
+    var mc = [], ocSeq = [], annDepth = [];
     function layerName() { for (var i = mc.length - 1; i >= 0; i--) if (mc[i] && mc[i].name) return mc[i].name; return null; }
     function hidden() { for (var i = 0; i < mc.length; i++) if (mc[i] && mc[i].vis === false) return true; return false; }
 
@@ -722,6 +729,19 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
           }
           break;
         case OPS.paintFormXObjectEnd: if (stack.length) { var s2 = stack.pop(); ctm = s2[0]; gs = s2[1]; } break;
+        case OPS.beginAnnotation: // 註解（印章、審圖標記）：座標從頁面重新算起，套上註解自己的位移，並以註解範圍裁切
+          stack.push([ctm.slice(), gs]); annDepth.push(stack.length);
+          ctm = vp.transform.slice(); gs = { sc: 0, fc: 0, lw: 1, dash: false, clip: [0, 0, W, H] }; subs = []; cur = null; reopen = null; pendClip = false;
+          if (a && a[1] && a[1].length === 4) {
+            var ar0 = P(a[1][0], a[1][1]), ar1 = P(a[1][2], a[1][3]);
+            gs.clip = isect(gs.clip, [Math.min(ar0[0], ar1[0]), Math.min(ar0[1], ar1[1]), Math.max(ar0[0], ar1[0]), Math.max(ar0[1], ar1[1])]);
+          }
+          if (a && a[2] && a[2].length === 6) ctm = mul(ctm, a[2]);
+          if (a && a[3] && a[3].length === 6) ctm = mul(ctm, a[3]);
+          break;
+        case OPS.endAnnotation:
+          if (annDepth.length) { var ad = annDepth.pop(), s3 = null; while (stack.length >= ad) s3 = stack.pop(); if (s3) { ctm = s3[0]; gs = s3[1]; } subs = []; cur = null; reopen = null; pendClip = false; }
+          break;
         case OPS.setLineWidth: gs.lw = a[0]; break;
         case OPS.setDash: gs.dash = !!(a[0] && a[0].length) && Array.prototype.reduce.call(a[0], function (s, v) { return s + v; }, 0) > 1e-6; gs.da = gs.dash ? Array.prototype.slice.call(a[0]) : null; break;
         case OPS.beginMarkedContent: mc.push(null); break;
@@ -753,9 +773,10 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
         case OPS.constructPath: build(a[0], a[1]); break;
         case OPS.stroke: emit('S'); done(); break;
         case OPS.closeStroke: emit('S', true); done(); break;
-        case OPS.fill: case OPS.eoFill: emit('F'); done(); break;
-        case OPS.fillStroke: case OPS.eoFillStroke: emit('F', false, true); emit('S'); done(); break;
-        case OPS.closeFillStroke: case OPS.closeEOFillStroke: emit('F', true, true); emit('S', true); done(); break;
+        case OPS.fill: emit('F', false, false, true); done(); break;
+        case OPS.eoFill: emit('F'); done(); break;
+        case OPS.fillStroke: case OPS.eoFillStroke: emit('F', false, true, fn === OPS.fillStroke); emit('S'); done(); break;
+        case OPS.closeFillStroke: case OPS.closeEOFillStroke: emit('F', true, true, fn === OPS.closeFillStroke); emit('S', true); done(); break;
         case OPS.endPath: done(); break;
         case OPS.clip: case OPS.eoClip: pendClip = true; break;
         case OPS.paintImageXObject: case OPS.paintJpegXObject: case OPS.paintImageMaskXObject:
@@ -1052,6 +1073,23 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     }
     return c;
   }
+  // 非零規則填色的各圈：回傳每一圈是否要另成一組（1）。圈外的環繞數為 0 是外框、圈內為 0 是洞，兩者留在原組；
+  // 圈內外都不是 0 的圈（同方向疊在別圈上）另成一組，各自填滿，重疊處才不會被奇偶規則挖空
+  function nzGroups(rings) {
+    var n = rings.length, sg = [], bb = [], res = [], i, j;
+    for (i = 0; i < n; i++) {
+      var r = rings[i], m = r.length / 2, ar = 0, b = [1e30, 1e30, -1e30, -1e30];
+      for (var k = 0, q = m - 1; k < m; q = k++) { ar += r[2 * q] * r[2 * k + 1] - r[2 * k] * r[2 * q + 1]; if (r[2 * k] < b[0]) b[0] = r[2 * k]; if (r[2 * k] > b[2]) b[2] = r[2 * k]; if (r[2 * k + 1] < b[1]) b[1] = r[2 * k + 1]; if (r[2 * k + 1] > b[3]) b[3] = r[2 * k + 1]; }
+      sg.push(m >= 3 && Math.abs(ar) > 1e-9 ? (ar > 0 ? 1 : -1) : 0); bb.push(b);
+    }
+    for (i = 0; i < n; i++) {
+      if (!sg[i]) { res.push(0); continue; }
+      var x = rings[i][0], y = rings[i][1], w = 0;
+      for (j = 0; j < n; j++) if (j !== i && sg[j] && x >= bb[j][0] && x <= bb[j][2] && y >= bb[j][1] && y <= bb[j][3] && inRings(x, y, [rings[j]])) w += sg[j];
+      res.push(w !== 0 && w + sg[i] !== 0 ? 1 : 0);
+    }
+    return res;
+  }
   // 用任意多邊形裁切一條線：keepInside 為 true 留多邊形內（裁切範圍），false 留多邊形外（白色遮罩）
   function cutRings(p, rings, bb, keepInside, out, mg) {
     var a = p.pts, i, mnx = 1e30, mny = 1e30, mxx = -1e30, mxy = -1e30;
@@ -1269,7 +1307,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
 
   function binarize(gray, w, h, photo, threshold) {
     var g = photo ? adaptive(gray, w, h) : gray;
-    var thr = photo ? 127 : (threshold > 0 ? threshold : Math.min(otsu(g), 200));
+    var thr = photo ? 127 : (threshold > 0 ? threshold : autoThreshold(g).thr); // 自動門檻與描線用同一套判斷（含保留淡線）
     var out = new Uint8Array(w * h);
     for (var i = 0; i < out.length; i++) out[i] = g[i] <= thr ? 0 : 255;
     return { bin: out, threshold: thr };
@@ -1579,6 +1617,8 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     for (i = 0; i < n; i++) res.push(Math.hypot(ox + a * g.src[i][0] - bb * g.src[i][1] - g.dst[i][0], oy + bb * g.src[i][0] + a * g.src[i][1] - g.dst[i][1]));
     return { a: a, b: bb, ox: ox, oy: oy, res: res };
   }
+  // 量測校正出的是這一頁的實際比例；要寫回「整體比例」時除掉這一頁的 UserUnit（整體比例套用到各頁時會再乘回去）
+  function calGlobal(s, uu) { var g = s / (uu > 0 ? uu : 1); g = +g.toPrecision(8); return Math.abs(g - Math.round(g)) < g * 2e-6 && Math.round(g) > 0 ? Math.round(g) : g; }
   function sheetXform(sh, unit, offX) {
     var unitMM = { mm: 1, cm: 10, m: 1000 }[unit] || 1;
     var k = PT_MM * (sh.scale || 1) / unitMM, g = fitGeo(sh.geo);
@@ -1617,6 +1657,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     var hd = 0x100, layers = { '0': { name: '0', color: -1 }, 'DEFPOINTS': { name: 'Defpoints', color: -1 } }, order = [], ent = [], offX = 0;
     var ms = T.ms, lts = {}, ltOrder = [], map = opt.layerMap || {}, hid = opt.hiddenLayers || {};
     function H() { return (hd++).toString(16).toUpperCase(); }
+    function lit(v) { return function () { return v; }; } // 給 replace 用：照字面填入
     // 寫進 DXF 的字串一律先去掉換行與控制字元：DXF 一行一個值，字串裡有換行就會被當成別的資料
     function esc(s) { s = String(s).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' '); return old ? s.replace(/[^\x20-\x7e]/g, function (ch) { var cp = ch.charCodeAt(0); return cp >= 0xd800 && cp <= 0xdfff ? '' : '\\U+' + ('0000' + cp.toString(16).toUpperCase()).slice(-4); }) : s; }
     function tc(rgb) { return old || (rgb < 0x282828 && aci(rgb) === 7) ? '' : '420\n' + rgb + '\n'; }
@@ -1712,7 +1753,8 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     var lay = '', ltr = '';
     for (i = 0; i < order.length; i++) {
       var Ly = layers[order[i]], ac = Ly.fix || aci(Ly.color);
-      lay += T.layer.replace('@@H@@', H()).replace('@@NAME@@', esc(Ly.name)).replace('@@ACI@@', String(ac)).replace('@@TC@@', Ly.fix ? '' : tc(Ly.color)).replace('@@LW@@', String(Ly.w));
+      // 名稱最後才填，而且用函式填：名稱裡的 $&、$'、$$ 不能被當成取代符號，名稱裡剛好有 @@ACI@@ 之類的字也不會被後面的步驟換掉
+      lay += T.layer.replace('@@H@@', H()).replace('@@ACI@@', String(ac)).replace('@@TC@@', Ly.fix ? '' : tc(Ly.color)).replace('@@LW@@', String(Ly.w)).replace('@@NAME@@', lit(esc(Ly.name)));
     }
     for (i = 0; i < ltOrder.length; i++) {
       var lt = lts[ltOrder[i]], base = T.ltype.slice(0, T.ltype.indexOf(' 73\n')), tot = 0, pat = '';
@@ -1728,7 +1770,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     if (font === 'shx') { font = 'txt.shx'; big = 'chineset.shx'; }
     if (font === 'pingfang') font = '';
     if (fam) big += '\n1001\nACAD\n1000\n' + fam + '\n1071\n0';
-    function fx(x) { return x.replace('@@SEED@@', (hd + 16).toString(16).toUpperCase()).replace('@@INS@@', String(ins)).replace('@@FONT@@', font).replace('@@BIG@@', big); }
+    function fx(x) { return x.replace('@@SEED@@', (hd + 16).toString(16).toUpperCase()).replace('@@INS@@', String(ins)).replace('@@FONT@@', lit(font)).replace('@@BIG@@', lit(big)); }
     var pre = fx(T.pre);
     if (ex1 >= ex0 && ey1 >= ey0) { // 寫入實際圖面範圍，部分檢視器開檔時才會停在正確位置
       pre = pre.replace(/(\$EXTMIN\n 10\n)[^\n]+(\n 20\n)[^\n]+(\n 30\n)[^\n]+/, '$1' + num(ex0) + '$2' + num(ey0) + '$30')
@@ -1829,7 +1871,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
   function buildSvg(sheets, opt, tpl) {
     sheets = saneSheets(sheets);
     var map = opt.layerMap || {}, hid = opt.hiddenLayers || {}, acip = tpl && tpl.aci ? tpl.aci : null;
-    var groups = {}, gOrder = [], offX = 0, mnx = 1e30, mny = 1e30, mxx = -1e30, mxy = -1e30;
+    var groups = Object.create(null), gOrder = [], offX = 0, mnx = 1e30, mny = 1e30, mxx = -1e30, mxy = -1e30;
     function addG(nm) { if (!groups[nm]) { groups[nm] = []; gOrder.push(nm); } return groups[nm]; }
     function upd(x, y) { if (x < mnx) mnx = x; if (x > mxx) mxx = x; if (y < mny) mny = y; if (y > mxy) mxy = y; }
     var tf = opt.textFactor || 0.72;
@@ -2105,7 +2147,7 @@ if(typeof module!=="undefined")module.exports=DXF_TPL;
     return JSON.stringify(gj, null, 2);
   }
 
-  root.PDF2DXF = { crc32: crc32, fillClipRect: fillClipRect, geoRings: geoRings, fillCut: fillCut, inRings: inRings, cutRings: cutRings, pickImageTrace: pickImageTrace, bridgeGaps: bridgeGaps, fitCircle: fitCircle, toWgs84: toWgs84, geoCheck: geoCheck, fitGeo: fitGeo, sheetXform: sheetXform, rotateData: rotateData, binarize: binarize, straighten: straighten, adaptive: adaptive, joinPolys: joinPolys, clipData: clipData, layerOf: layerOf, mergeDashes: mergeDashes, extractVector: extractVector, traceBitmap: traceBitmap, buildDxf: buildDxf, buildSvg: buildSvg, buildGeoJson: buildGeoJson, zip: zip, PT_MM: PT_MM, otsu: otsu, aci: aci };
+  root.PDF2DXF = { nzGroups: nzGroups, autoThreshold: autoThreshold, calGlobal: calGlobal, crc32: crc32, fillClipRect: fillClipRect, geoRings: geoRings, fillCut: fillCut, inRings: inRings, cutRings: cutRings, pickImageTrace: pickImageTrace, bridgeGaps: bridgeGaps, fitCircle: fitCircle, toWgs84: toWgs84, geoCheck: geoCheck, fitGeo: fitGeo, sheetXform: sheetXform, rotateData: rotateData, binarize: binarize, straighten: straighten, adaptive: adaptive, joinPolys: joinPolys, clipData: clipData, layerOf: layerOf, mergeDashes: mergeDashes, extractVector: extractVector, traceBitmap: traceBitmap, buildDxf: buildDxf, buildSvg: buildSvg, buildGeoJson: buildGeoJson, zip: zip, PT_MM: PT_MM, otsu: otsu, aci: aci };
   if (typeof WorkerGlobalScope !== 'undefined' && root instanceof WorkerGlobalScope) { // 背景執行掃描描線
     root.onmessage = function (ev) {
       var m = ev.data, g = m.gray;
@@ -2731,11 +2773,12 @@ async function drawOverlay(){
     var sctx=cv.getContext('2d',{willReadFrequently:true});
     var imgD=sctx.getImageData(0,0,cv.width,cv.height),px=imgD.data,g=new Uint8Array(cv.width*cv.height);
     for(var bi=0,bj=0;bi<g.length;bi++,bj+=4) g[bi]=(px[bj]*77+px[bj+1]*150+px[bj+2]*29)>>8;
-    var o=opts(),br=PDF2DXF.binarize(g,cv.width,cv.height,o.photo,o.thr);
+    var o=opts(),sthr=(!o.photo&&!(o.thr>0)&&p.scan&&p.scan.auto&&p.scan.threshold>0)?p.scan.threshold:0; // 這一頁已經描過線：直接用描線實際採用的門檻
+    var br=PDF2DXF.binarize(g,cv.width,cv.height,o.photo,sthr||o.thr);
     var outImg=ctx.createImageData(cv.width,cv.height),od=outImg.data;
     for(bi=0,bj=0;bi<g.length;bi++,bj+=4){var v=br.bin[bi];od[bj]=od[bj+1]=od[bj+2]=v;od[bj+3]=255;}
     ctx.putImageData(outImg,0,0);
-    setStatus($('pvStatus'),o.photo?'二值化預覽（照片模式：區域自適應門檻）':'二值化預覽：黑白門檻 = '+br.threshold+(o.thr>0?'（手動）':'（自動 Otsu）')+'。可調整「進階 → 掃描黑白門檻」即時核對。');
+    setStatus($('pvStatus'),o.photo?'二值化預覽（照片模式：區域自適應門檻）':'二值化預覽：黑白門檻 = '+br.threshold+(o.thr>0?'（手動）':sthr?'（自動，與這一頁描線採用的相同）':'（自動）')+'。可調整「進階 → 掃描黑白門檻」即時核對。');
   } else if(viewMode!=='src'){
     setStatus($('pvStatus'),'產生預覽中…');await tick();
     if(cur!==p||seq!==drawSeq)return;
@@ -2872,7 +2915,7 @@ $('ov').addEventListener('click',function(ev){
 });
 function calApply(all){
   var s=calScale();if(!s)return; s=+s.toPrecision(8);if(Math.abs(s-Math.round(s))<s*2e-6&&Math.round(s)>0)s=Math.round(s);
-  if(all){$('scale').value=s;allPages().forEach(function(p){p.scale=null;if(p.inp){p.inp.value='';p.inp.placeholder=String(s);}});}
+  if(all){var gsv=PDF2DXF.calGlobal(s,cur.uu);$('scale').value=gsv;allPages().forEach(function(p){p.scale=null;if(p.inp){p.inp.value='';p.inp.placeholder=String(gsv);}});} // 整體比例還會再乘各頁的 UserUnit，先除回去
   else{cur.scale=s;if(cur.inp)cur.inp.value=s;}
   setStatus($('pvStatus'),'已設定比例 1:'+s+(all?'（全部頁面）':'（本頁）')+'。','ok');
   calEnd();
@@ -3048,7 +3091,7 @@ async function convert(){
   var o=opts(),outputMode=$('out').value,globalScale=gScale(),fmt=$('fmt').value,ext={dxf:'.dxf',svg:'.svg',geojson:'.geojson'}[fmt]||'.dxf';
   var mime={dxf:'application/dxf',svg:'image/svg+xml',geojson:'application/geo+json'}[fmt]||'application/octet-stream';
   var dopt={unit:$('unit').value,layerMode:$('layerMode').value,font:$('font').value,textFactor:+$('tf').value||0.72,ver:$('ver').value,hatch:o.hatch,epsg:$('epsg').value,wgs:$('wgs').checked,textFit:$('tfit').checked,layerMap:parseMap(),hiddenLayers:Object.assign(Object.create(null),hiddenLayers)};
-  var enc=new TextEncoder(),outFiles=[],sheets=[],nPoly=0,nText=0,layerSet={},failed=[],geoWhy={},t0=Date.now();
+  var enc=new TextEncoder(),outFiles=[],sheets=[],nPoly=0,nText=0,layerSet=Object.create(null),failed=[],geoWhy={},t0=Date.now();
   try{
     for(var i=0;i<ps.length;i++){
       var p=ps[i];
@@ -3062,7 +3105,7 @@ async function convert(){
       var sh={data:d,scale:p.scale||globalScale*(p.uu||1),geo:p.geo||null,origin:p.origin||null};
       if(fmt==='geojson'){var gerr=PDF2DXF.geoCheck([sh],dopt);if(gerr){geoWhy[gerr]=1;failed.push(p.file.name+' 第 '+p.n+' 頁（座標檢查未通過）');continue;}}
       if(outputMode!=='separate'){sh.name=base(p.file.name)+(p.file.pages.length>1?' P'+p.n:'');sh.paperK=p.uu||1;sh.view=p.crop||null;sheets.push(sh);}
-      else outFiles.push(outEntry(base(p.file.name)+(p.file.pages.length>1?'_P'+('00'+p.n).slice(-3):'')+ext,enc.encode(buildOutput([sh],dopt,fmt))));
+      else outFiles.push(outEntry(base(p.file.name)+(p.file.pages.length>1?'_P'+(p.n<1000?('00'+p.n).slice(-3):p.n):'')+ext,enc.encode(buildOutput([sh],dopt,fmt))));
       d=null;sh=null;
       if(p!==cur){p.scan=null;dropVec(p);freePage(p);} // 轉完的頁面不留擷取與描線結果，幾百頁才不會越轉越吃記憶體
       $('prog').value=(i+1)/ps.length;
@@ -3105,7 +3148,7 @@ function summary(nPoly,nText,layerSet,dopt,outFiles,fmtLabel){
   var sum=$('sum');sum.hidden=false;sum.textContent='';
   [[outFiles.length,fmtLabel+' 檔'],[nPoly,'線條物件'],[nText,'文字']].forEach(function(x){var d=document.createElement('div');var b=document.createElement('b');b.textContent=x[0].toLocaleString();d.append(b,x[1]);sum.appendChild(d);});
   var box=$('layers');box.hidden=false;box.textContent='';
-  var names={};
+  var names=Object.create(null);
   Object.keys(layerSet).forEach(function(k){
     var q=layerSet[k],L=PDF2DXF.layerOf(q,dopt.layerMode),mp=dopt.layerMap[L.name.toUpperCase()],n=mp&&mp.name?mp.name:L.name;
     if(names[n])return;names[n]=1;

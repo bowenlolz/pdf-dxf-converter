@@ -201,4 +201,11 @@ const vecTests=vm.runInContext(`
 vecTests.then(function(){console.log('PASS vector extraction tests finished');},function(e){console.error('FAIL '+(e&&e.message||e));process.exitCode=1;});
 new vm.Script(scripts.at(-1).at(2));
 console.log('PASS UI script syntax');
+{
+  // 轉換用的資料只能依「轉換開始時記下的設定」產生，不能再讀畫面上的欄位；否則轉換途中改設定，前後頁會不一致
+  const ui=scripts.at(-1).at(2),a=ui.indexOf('async function dataOf(p,o)'),b=ui.indexOf('/* ---------- 頁面清單'),body=a>=0&&b>a?ui.slice(a,b):'';
+  const ok=body.length>0&&!/\$\(/.test(body)&&body.includes('vecOf(p,o)')&&body.includes('kindOf(p,o)')&&/function vecOf\(p,o\)[^\n]*\n[^\n]*\n[^\n]*o\?o\.pclip:/.test(ui)&&/function kindOf\(p,o\)\{[^\n]*o&&o\.mode\?o\.mode:/.test(ui);
+  console.log((ok?'PASS':'FAIL')+' page data is built from the settings captured when conversion started');
+  if(!ok)process.exitCode=1;
+}
 

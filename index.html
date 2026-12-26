@@ -2433,9 +2433,9 @@ function keepRecent(p){recentPages=[p].concat(recentPages.filter(function(q){ret
 function dropVec(p){if(p&&!p.isImg&&p!==cur&&recentPages.indexOf(p)<0){p.vecs=null;p.vec=null;}}
 function analysed(p){return !!(p&&(p.meta||(p.isImg&&p.vec)));}
 function freePage(p){try{if(p&&p.page&&p.page.cleanup)p.page.cleanup();}catch(e){}}
-async function vecOf(p){
+async function vecOf(p,o){ // o：轉換開始時記下的設定；有給就不看畫面上現在的勾選，轉換途中改設定才不會讓前後頁不一致
   if(p.isImg) return p.vec;
-  var key=($('pclip').checked?'c':'n')+($('white').checked?'w':'k'); p.vecs=p.vecs||{};
+  var key=((o?o.pclip:$('pclip').checked)?'c':'n')+((o?o.white:$('white').checked)?'w':'k'); p.vecs=p.vecs||{};
   if(!p.vecs[key]){
     var v=await PDF2DXF.extractVector(p.page,pdfjsLib,{oc:p.file.oc,noClip:key[0]==='n',keepWhite:key[1]==='k',noWide:true}); // 寬線還原尚未在實際圖面驗證有效，先停用
     var seg=0; for(var i=0;i<v.polys.length&&seg<60;i++) seg+=v.polys[i].pts.length/2-1;
@@ -2446,7 +2446,7 @@ async function vecOf(p){
   p.vec=p.vecs[key];
   return p.vec;
 }
-function kindOf(p){if(!p)return 'vector';if(p.isImg)return 'scan';var m=$('mode').value;if(m==='mixed')return p.meta&&p.meta.img?(p.meta.n?'mixed':'scan'):'vector';return m==='auto'?(p.auto||'vector'):m;}
+function kindOf(p,o){if(!p)return 'vector';if(p.isImg)return 'scan';var m=o&&o.mode?o.mode:$('mode').value;if(m==='mixed')return p.meta&&p.meta.img?(p.meta.n?'mixed':'scan'):'vector';return m==='auto'?(p.auto||'vector'):m;}
 function kindName(k){return k==='scan'?'掃描':k==='mixed'?'混合':'向量';}
 
 function edgeFill(ctx,w,h){ // 旋轉後空出來的角落填成紙張底色（取四邊像素的中位數），避免原圖邊緣變成一條線
@@ -2564,7 +2564,7 @@ function traceAsync(g,w,h,photo,opt){
   });
 }
 async function dataOf(p,o){
-  var v=await vecOf(p),kind=kindOf(p),polys,texts=o.text?v.texts:[];
+  var v=await vecOf(p,o),kind=kindOf(p,o),polys,texts=o.text?v.texts:[];
   var deg=pageDeg(p);
   if(kind==='scan'){polys=await scanOf(p,o);if(o.straight)polys=PDF2DXF.straighten(polys,1.5,3);}
   else{
